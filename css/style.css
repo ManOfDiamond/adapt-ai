@@ -26,6 +26,12 @@ body { cursor: default; }
     margin: 8px 0; 
 }
 
+.copy-btn.copied {
+    color: #22d3ee;
+    border-color: rgba(34, 211, 238, 0.45);
+    background: rgba(34, 211, 238, 0.12);
+}
+
 /* Custom Webkit Scrollbars for a modern look */
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
