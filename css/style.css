@@ -336,6 +336,14 @@ input[type="range"]::-webkit-slider-thumb {
 
 /* ---- Scrollbars ---- */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
+.copy-btn.copied {
+    color: #22d3ee;
+    border-color: rgba(34, 211, 238, 0.45);
+    background: rgba(34, 211, 238, 0.12);
+}
+
+/* Custom Webkit Scrollbars for a modern look */
+::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.12);

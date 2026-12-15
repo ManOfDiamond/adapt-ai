@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 from contextlib import redirect_stdout
 from contextlib import asynccontextmanager
 from typing import Optional
@@ -39,6 +40,8 @@ app = FastAPI(lifespan=lifespan)
 OLLAMA_HOST = "127.0.0.1"
 OLLAMA_PORT = 11434
 INDEX_HTML_PATH = Path(__file__).with_name("index.html").resolve()
+MAX_EXEC_OUTPUT_BYTES = int(os.environ.get("ADAPT_AI_MAX_EXEC_OUTPUT_BYTES", 16384))
+EXEC_TIMEOUT_SECONDS = int(os.environ.get("ADAPT_AI_EXEC_TIMEOUT_SECONDS", 5))
 
 _ollama_process: subprocess.Popen | None = None
 _ollama_started_by_app = False
@@ -353,6 +356,16 @@ async def benchmark_hardware():
 async def get_live_metrics():
     return get_memory_stats()
 
+def truncate_execution_output(text: str, max_bytes: int = MAX_EXEC_OUTPUT_BYTES) -> str:
+    """Truncate captured subprocess output to max_bytes UTF-8 with a clear marker."""
+    limit = max(0, max_bytes)
+    encoded = text.encode("utf-8", errors="replace")
+    if len(encoded) <= limit:
+        return text
+    truncated = encoded[:limit].decode("utf-8", errors="ignore").rstrip()
+    return f"{truncated}\n\n[output truncated]" if truncated else "[output truncated]"
+
+
 @app.post("/api/execute")
 async def execute_python_code(payload: CodePayload):
     # Run in a separate subprocess (not in-process exec()) so a crash, hang,
@@ -368,21 +381,26 @@ async def execute_python_code(payload: CodePayload):
     full_code = restricted_prelude + payload.code
 
     try:
-        proc = subprocess.run(
-            [sys.executable, "-I", "-c", full_code],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
+        with tempfile.TemporaryDirectory(prefix="adapt_ai_exec_") as exec_cwd:
+            proc = subprocess.run(
+                [sys.executable, "-I", "-c", full_code],
+                capture_output=True,
+                text=True,
+                cwd=exec_cwd,
+                timeout=EXEC_TIMEOUT_SECONDS,
+            )
         output = proc.stdout
         if proc.returncode != 0:
             output = (output + "\n" + proc.stderr).strip()
-            return {"success": False, "output": output or "Runtime Error: process exited with a non-zero status."}
+            output = truncate_execution_output(output) if output else "Runtime Error: process exited with a non-zero status."
+            return {"success": False, "output": output}
         if not output.strip():
             output = "[Execution Successful: No terminal output returned.]"
+        else:
+            output = truncate_execution_output(output)
         return {"success": True, "output": output}
     except subprocess.TimeoutExpired:
-        return {"success": False, "output": "Runtime Error: execution timed out after 5 seconds."}
+        return {"success": False, "output": f"Runtime Error: execution timed out after {EXEC_TIMEOUT_SECONDS} seconds."}
     except Exception as e:
         return {"success": False, "output": f"Runtime Error: {str(e)}"}
 
