@@ -9,6 +9,7 @@ let telemetryInterval;
 let pendingAttachmentText = null; 
 let pendingAttachmentImageBase64 = null;
 let telemetryHistoryChart = null; 
+let currentTheme = 'dark';
 
 const generateId = () => Math.random().toString(36).substr(2, 9);
 
@@ -26,6 +27,11 @@ window.addEventListener('DOMContentLoaded', () => {
         chatSessions.sort((a, b) => b.updatedAt - a.updatedAt);
     }
     renderSidebar();
+
+    initTheme();
+    document.getElementById('themeToggle').addEventListener('click', toggleTheme);
+    document.getElementById('mobileMenuBtn').addEventListener('click', toggleMobileMenu);
+    document.getElementById('mobileBackdrop').addEventListener('click', closeMobileMenu);
 });
 
 function initTelemetryLiveGraphChart() {
@@ -235,7 +241,7 @@ function attachCodeSandboxActionButtons(containerId) {
         widget.className = "sandbox-mount mt-2 flex flex-col border-t border-white/10 pt-2";
         widget.innerHTML = `
             <button type="button" class="run-code-btn self-start bg-emerald-400/10 hover:bg-emerald-400/20 text-emerald-400 text-[10px] font-mono font-semibold px-2.5 py-1 rounded border border-emerald-400/20 active:scale-95 transition-all">▶ Execute Python</button>
-            <div class="console-output hidden mt-2 p-2 bg-slate-950 border border-white/5 rounded-lg font-mono text-[11px] text-emerald-400 whitespace-pre-wrap shadow-inner"></div>
+            <div class="console-output ai-console-output info hidden mt-2 p-2 rounded-lg font-mono text-[11px] whitespace-pre-wrap"></div>
         `;
 
         widget.querySelector('.run-code-btn').onclick = async (e) => {
@@ -245,7 +251,7 @@ function attachCodeSandboxActionButtons(containerId) {
                 const res = await fetch(`${API_BASE}/execute`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ code: pureCodeString }) });
                 const runResult = await res.json(); 
                 consoleBox.innerText = runResult.output;
-                consoleBox.className = `console-output mt-2 p-2 bg-slate-950 border border-white/5 rounded-lg font-mono text-[11px] whitespace-pre-wrap ${runResult.success ? 'text-emerald-400' : 'text-rose-400'}`;
+                consoleBox.className = `console-output ai-console-output mt-2 p-2 rounded-lg font-mono text-[11px] whitespace-pre-wrap ${runResult.success ? 'ok' : 'err'}`;
             } catch { consoleBox.innerText = "Runtime pipeline handshake dropped."; } finally { btn.innerText = "▶ Execute Python"; }
         };
         pre.appendChild(widget);
@@ -263,7 +269,7 @@ function renderChatHistoryUI() {
         chatHistory.insertAdjacentHTML('beforeend', `
             <div class="flex items-start gap-4">
             <div class="w-8 h-8 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-500 flex items-center justify-center text-white shrink-0">V</div>
-            <div class="bg-slate-800/80 p-4 rounded-2xl rounded-tl-sm text-sm text-slate-200 border border-white/5">Hardware guardrails active. Ready for new queries.</div>
+            <div class="ai-surface p-4 rounded-2xl rounded-tl-sm text-sm text-ai-text border ai-border">Hardware guardrails active. Ready for new queries.</div>
             </div>
         `);
         return;
@@ -283,14 +289,14 @@ function renderChatHistoryUI() {
             chatHistory.insertAdjacentHTML('beforeend', `
                 <div class="flex items-start gap-4 justify-end w-full group">
                 <button onclick="editMessage(${index})" class="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-cyan-400 mt-2 p-2 transition-opacity" title="Edit Message">✏️</button>
-                <div id="msg-${index}-container" class="bg-white text-slate-900 p-4 rounded-2xl rounded-tr-sm text-sm font-medium max-w-[85%] whitespace-pre-wrap shadow-md">${displayContent}</div>
+                <div id="msg-${index}-container" class="ai-chat-bubble-user p-4 rounded-2xl rounded-tr-sm text-sm font-medium max-w-[85%] whitespace-pre-wrap">${displayContent}</div>
                 </div>
             `);
         } else {
             chatHistory.insertAdjacentHTML('beforeend', `
                 <div class="flex items-start gap-4 w-full">
                 <div class="w-8 h-8 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-500 flex items-center justify-center text-white shrink-0">V</div>
-                <div id="${bubbleId}" class="bg-slate-800/80 p-4 rounded-2xl rounded-tl-sm text-sm text-slate-200 border border-white/5 prose max-w-[85%] overflow-x-auto">${marked.parse(msg.content)}</div>
+                <div id="${bubbleId}" class="ai-chat-bubble-assistant p-4 rounded-2xl rounded-tl-sm text-sm border prose max-w-[85%] overflow-x-auto">${marked.parse(msg.content)}</div>
                 </div>
             `);
             attachCodeSandboxActionButtons(bubbleId);
@@ -454,3 +460,64 @@ document.getElementById('chatForm').addEventListener('submit', async (e) => {
     
     await generateResponse(activeSession);
 });
+
+// Theme stuff
+
+const MOON_ICON = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>';
+const SUN_ICON = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>';
+
+function initTheme() {
+    const stored = localStorage.getItem('adapt_ai_theme');
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    currentTheme = stored || (prefersDark ? 'dark' : 'light');
+    applyTheme();
+}
+
+function applyTheme() {
+    const html = document.documentElement;
+    html.setAttribute('data-theme', currentTheme);
+
+    const btn = document.getElementById('themeToggle');
+    const icon = document.getElementById('themeIcon');
+    if (btn) btn.setAttribute('aria-pressed', currentTheme === 'dark');
+    if (icon) icon.innerHTML = currentTheme === 'dark' ? MOON_ICON : SUN_ICON;
+
+    localStorage.setItem('adapt_ai_theme', currentTheme);
+}
+
+function toggleTheme() {
+    currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
+    applyTheme();
+}
+
+function toggleMobileMenu() {
+    const sidebar = document.getElementById('appSidebar');
+    const backdrop = document.getElementById('mobileBackdrop');
+    const btn = document.getElementById('mobileMenuBtn');
+    const isOpen = sidebar.classList.contains('open');
+
+    if (isOpen) {
+        closeMobileMenu();
+    } else {
+        sidebar.classList.remove('hidden');
+        sidebar.classList.add('open');
+        backdrop.classList.add('open');
+        btn.setAttribute('aria-expanded', 'true');
+    }
+}
+
+function closeMobileMenu() {
+    const sidebar = document.getElementById('appSidebar');
+    const backdrop = document.getElementById('mobileBackdrop');
+    const btn = document.getElementById('mobileMenuBtn');
+
+    sidebar.classList.remove('open');
+    backdrop.classList.remove('open');
+    btn.setAttribute('aria-expanded', 'false');
+    // Fully hide off-screen sidebar after the transition completes.
+    setTimeout(() => {
+        if (!sidebar.classList.contains('open')) {
+            sidebar.classList.add('hidden');
+        }
+    }, 300);
+}
