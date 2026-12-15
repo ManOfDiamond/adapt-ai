@@ -2,6 +2,7 @@ let currentHost = window.location.hostname || "127.0.0.1";
 const API_BASE = "http://" + currentHost + ":8000/api";
 
 const STORAGE_KEY = "adapt_ai_sessions";
+const CONFIRM_EXEC_STORAGE_KEY = "adapt_ai_confirm_exec";
 let chatSessions = []; 
 let currentSessionId = null; 
 let abortController = null; 
@@ -20,6 +21,17 @@ window.addEventListener('DOMContentLoaded', () => {
         if(el) el.oninput = (e) => { document.getElementById(`label-${param}`).innerText = e.target.value; };
     });
 
+    const confirmToggle = document.getElementById('confirmExecToggle');
+    if (confirmToggle) {
+        const savedPref = localStorage.getItem(CONFIRM_EXEC_STORAGE_KEY);
+        confirmToggle.checked = savedPref === null ? true : savedPref === 'true';
+        confirmToggle.addEventListener('change', (e) => {
+            localStorage.setItem(CONFIRM_EXEC_STORAGE_KEY, String(e.target.checked));
+        });
+    }
+
+    initExecutionConfirmationGate();
+
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
         chatSessions = JSON.parse(saved);
@@ -27,6 +39,84 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     renderSidebar();
 });
+
+function shouldConfirmExecution() {
+    const toggle = document.getElementById('confirmExecToggle');
+    return toggle ? toggle.checked : true;
+}
+
+function extractCodeFromPre(pre) {
+    if (!pre) return '';
+    const codeElement = pre.querySelector('code');
+    if (codeElement) return codeElement.innerText;
+    const clone = pre.cloneNode(true);
+    clone.querySelectorAll('.sandbox-mount').forEach(el => el.remove());
+    return clone.innerText;
+}
+
+function confirmCodeExecution(code) {
+    return new Promise((resolve) => {
+        const modal = document.getElementById('execConfirmModal');
+        const preview = document.getElementById('execConfirmPreview');
+        const cancelBtn = document.getElementById('execConfirmCancelBtn');
+        const runBtn = document.getElementById('execConfirmRunBtn');
+
+        if (!modal || !preview || !cancelBtn || !runBtn) {
+            resolve(true);
+            return;
+        }
+
+        preview.textContent = code;
+
+        const cleanup = (result) => {
+            modal.classList.add('hidden');
+            runBtn.removeEventListener('click', onRun);
+            cancelBtn.removeEventListener('click', onCancel);
+            modal.removeEventListener('click', onBackdrop);
+            document.removeEventListener('keydown', onKeyDown);
+            resolve(result);
+        };
+
+        const onRun = () => cleanup(true);
+        const onCancel = () => cleanup(false);
+        const onBackdrop = (e) => { if (e.target === modal) cleanup(false); };
+        const onKeyDown = (e) => { if (e.key === 'Escape') cleanup(false); };
+
+        runBtn.addEventListener('click', onRun);
+        cancelBtn.addEventListener('click', onCancel);
+        modal.addEventListener('click', onBackdrop);
+        document.addEventListener('keydown', onKeyDown);
+
+        modal.classList.remove('hidden');
+    });
+}
+
+function initExecutionConfirmationGate() {
+    const chatHistory = document.getElementById('chatHistory');
+    if (!chatHistory) return;
+
+    // Intercept run clicks in the capture phase before widget-level handlers execute.
+    chatHistory.addEventListener('click', async (e) => {
+        const runBtn = e.target.closest('.run-code-btn');
+        if (!runBtn || !shouldConfirmExecution()) return;
+
+        if (runBtn.dataset.execConfirmed === '1') {
+            delete runBtn.dataset.execConfirmed;
+            return;
+        }
+
+        e.preventDefault();
+        e.stopImmediatePropagation();
+
+        const pre = runBtn.closest('pre');
+        const code = extractCodeFromPre(pre);
+        const approved = await confirmCodeExecution(code);
+        if (approved) {
+            runBtn.dataset.execConfirmed = '1';
+            runBtn.click();
+        }
+    }, true);
+}
 
 function initTelemetryLiveGraphChart() {
     const ctx = document.getElementById('telemetryLiveGraphCanvas').getContext('2d');
