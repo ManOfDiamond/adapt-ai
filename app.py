@@ -28,11 +28,18 @@ except ImportError:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    disable_side_effects = os.environ.get("ADAPT_AI_DISABLE_STARTUP_SIDE_EFFECTS", "").lower() in {
+        "1",
+        "true",
+        "yes",
+    }
     try:
-        await launch_app_side_effects()
+        if not disable_side_effects:
+            await launch_app_side_effects()
         yield
     finally:
-        stop_ollama_if_started()
+        if not disable_side_effects:
+            stop_ollama_if_started()
 
 
 app = FastAPI(lifespan=lifespan)
