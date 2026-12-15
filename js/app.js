@@ -221,6 +221,32 @@ window.submitEdit = async function(index) {
     await generateResponse(activeSession);
 }
 
+async function copyTextToClipboard(text, btn, defaultLabel) {
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+        } else {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+        }
+        if (btn._copyTimer) clearTimeout(btn._copyTimer);
+        btn.innerText = "Copied!";
+        btn.classList.add('copied');
+        btn._copyTimer = setTimeout(() => {
+            btn.innerText = defaultLabel;
+            btn.classList.remove('copied');
+        }, 1500);
+    } catch (err) {
+        console.error("Failed to copy text:", err);
+    }
+}
+
 function attachCodeSandboxActionButtons(containerId) {
     const bubble = document.getElementById(containerId);
     if (!bubble) return;
@@ -234,19 +260,43 @@ function attachCodeSandboxActionButtons(containerId) {
         const widget = document.createElement('div');
         widget.className = "sandbox-mount mt-2 flex flex-col border-t border-white/10 pt-2";
         widget.innerHTML = `
-            <button type="button" class="run-code-btn self-start bg-emerald-400/10 hover:bg-emerald-400/20 text-emerald-400 text-[10px] font-mono font-semibold px-2.5 py-1 rounded border border-emerald-400/20 active:scale-95 transition-all">▶ Execute Python</button>
-            <div class="console-output hidden mt-2 p-2 bg-slate-950 border border-white/5 rounded-lg font-mono text-[11px] text-emerald-400 whitespace-pre-wrap shadow-inner"></div>
+            <div class="flex items-center gap-2 flex-wrap">
+                <button type="button" class="run-code-btn bg-emerald-400/10 hover:bg-emerald-400/20 text-emerald-400 text-[10px] font-mono font-semibold px-2.5 py-1 rounded border border-emerald-400/20 active:scale-95 transition-all">▶ Execute Python</button>
+                <button type="button" class="copy-btn copy-code-btn bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-[10px] font-mono font-semibold px-2.5 py-1 rounded border border-white/10 active:scale-95 transition-all">Copy</button>
+            </div>
+            <div class="console-wrapper hidden mt-2 bg-slate-950 border border-white/5 rounded-lg p-2 shadow-inner">
+                <div class="flex items-center justify-between border-b border-white/5 pb-1 mb-1.5">
+                    <span class="text-[10px] font-mono uppercase tracking-wider text-slate-500">Output</span>
+                    <button type="button" class="copy-btn copy-output-btn bg-slate-900 hover:bg-slate-800 text-slate-300 text-[10px] font-mono font-semibold px-2 py-0.5 rounded border border-white/10 active:scale-95 transition-all">Copy</button>
+                </div>
+                <div class="console-output font-mono text-[11px] text-emerald-400 whitespace-pre-wrap"></div>
+            </div>
         `;
 
+        const copyCodeBtn = widget.querySelector('.copy-code-btn');
+        copyCodeBtn.onclick = () => copyTextToClipboard(pureCodeString, copyCodeBtn, "Copy");
+
+        const consoleWrapper = widget.querySelector('.console-wrapper');
+        const consoleBox = widget.querySelector('.console-output');
+        const copyOutputBtn = widget.querySelector('.copy-output-btn');
+        copyOutputBtn.onclick = () => copyTextToClipboard(consoleBox.innerText, copyOutputBtn, "Copy");
+
         widget.querySelector('.run-code-btn').onclick = async (e) => {
-            const btn = e.target; const consoleBox = widget.querySelector('.console-output');
-            btn.innerText = "⏳ Executing..."; consoleBox.classList.remove('hidden'); consoleBox.innerText = "Initializing runtime space...";
+            const btn = e.target;
+            btn.innerText = "⏳ Executing...";
+            consoleWrapper.classList.remove('hidden');
+            consoleBox.innerText = "Initializing runtime space...";
             try {
                 const res = await fetch(`${API_BASE}/execute`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ code: pureCodeString }) });
                 const runResult = await res.json(); 
                 consoleBox.innerText = runResult.output;
-                consoleBox.className = `console-output mt-2 p-2 bg-slate-950 border border-white/5 rounded-lg font-mono text-[11px] whitespace-pre-wrap ${runResult.success ? 'text-emerald-400' : 'text-rose-400'}`;
-            } catch { consoleBox.innerText = "Runtime pipeline handshake dropped."; } finally { btn.innerText = "▶ Execute Python"; }
+                consoleBox.className = `console-output font-mono text-[11px] whitespace-pre-wrap ${runResult.success ? 'text-emerald-400' : 'text-rose-400'}`;
+            } catch {
+                consoleBox.innerText = "Runtime pipeline handshake dropped.";
+                consoleBox.className = "console-output font-mono text-[11px] whitespace-pre-wrap text-rose-400";
+            } finally {
+                btn.innerText = "▶ Execute Python";
+            }
         };
         pre.appendChild(widget);
     });
@@ -453,4 +503,166 @@ document.getElementById('chatForm').addEventListener('submit', async (e) => {
     document.getElementById('removeAttachmentBtn').click(); 
     
     await generateResponse(activeSession);
+});
+
+function sanitizeFilename(name) {
+    return (name || "chat-session")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "chat-session";
+}
+
+function downloadFile(content, filename, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+}
+
+function showAppModal({ title, message, confirmText = "OK", isConfirm = false, isDanger = false }) {
+    return new Promise((resolve) => {
+        const modal = document.getElementById('appModal');
+        const titleEl = document.getElementById('appModalTitle');
+        const msgEl = document.getElementById('appModalMessage');
+        const cancelBtn = document.getElementById('appModalCancelBtn');
+        const confirmBtn = document.getElementById('appModalConfirmBtn');
+
+        titleEl.innerText = title;
+        msgEl.innerText = message;
+        confirmBtn.innerText = confirmText;
+
+        cancelBtn.classList.toggle('hidden', !isConfirm);
+        confirmBtn.className = isDanger
+            ? "px-4 py-2 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-500 text-white transition-colors"
+            : "px-4 py-2 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition-colors";
+
+        const cleanup = (result) => {
+            modal.classList.add('hidden');
+            confirmBtn.removeEventListener('click', onConfirm);
+            cancelBtn.removeEventListener('click', onCancel);
+            modal.removeEventListener('click', onBackdrop);
+            document.removeEventListener('keydown', onKeyDown);
+            resolve(result);
+        };
+
+        const onConfirm = () => cleanup(true);
+        const onCancel = () => cleanup(false);
+        const onBackdrop = (e) => { if (e.target === modal) cleanup(false); };
+        const onKeyDown = (e) => { if (e.key === 'Escape') cleanup(false); };
+
+        confirmBtn.addEventListener('click', onConfirm);
+        cancelBtn.addEventListener('click', onCancel);
+        modal.addEventListener('click', onBackdrop);
+        document.addEventListener('keydown', onKeyDown);
+
+        modal.classList.remove('hidden');
+    });
+}
+
+async function exportCurrentChat(format) {
+    const activeSession = chatSessions.find(s => s.id === currentSessionId);
+    if (!activeSession || activeSession.messages.length <= 1) {
+        await showAppModal({
+            title: "Nothing to Export",
+            message: "Send at least one message before exporting this chat session."
+        });
+        return;
+    }
+
+    const exportedAt = new Date().toISOString();
+    const dateStamp = exportedAt.slice(0, 10);
+    const baseName = `${sanitizeFilename(activeSession.title)}-${dateStamp}`;
+    const model = document.getElementById('chatModelDropdown')?.value || null;
+
+    if (format === 'json') {
+        const payload = {
+            id: activeSession.id,
+            title: activeSession.title,
+            model,
+            updatedAt: new Date(activeSession.updatedAt).toISOString(),
+            exportedAt,
+            messages: activeSession.messages
+        };
+        downloadFile(JSON.stringify(payload, null, 2), `${baseName}.json`, "application/json;charset=utf-8");
+        return;
+    }
+
+    const lines = [
+        `# ${activeSession.title}`,
+        "",
+        `- **Exported:** ${exportedAt}`,
+        ...(model ? [`- **Model:** \`${model}\``] : []),
+        ""
+    ];
+
+    activeSession.messages.forEach(msg => {
+        if (msg.role === 'system') return;
+        const roleLabel = msg.role === 'user' ? 'User' : 'Assistant';
+        lines.push(`## ${roleLabel}`, "");
+        if (msg.images && msg.images.length > 0) {
+            lines.push(`*[${msg.images.length} image(s) attached]*`, "");
+        }
+        lines.push(msg.content || "", "");
+    });
+
+    downloadFile(lines.join("\n"), `${baseName}.md`, "text/markdown;charset=utf-8");
+}
+
+const exportChatBtn = document.getElementById('exportChatBtn');
+const exportChatMenu = document.getElementById('exportChatMenu');
+
+exportChatBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    exportChatMenu.classList.toggle('hidden');
+});
+
+document.getElementById('exportMarkdownBtn').addEventListener('click', () => {
+    exportChatMenu.classList.add('hidden');
+    exportCurrentChat('md');
+});
+
+document.getElementById('exportJsonBtn').addEventListener('click', () => {
+    exportChatMenu.classList.add('hidden');
+    exportCurrentChat('json');
+});
+
+document.addEventListener('click', (e) => {
+    if (!exportChatMenu.classList.contains('hidden') && !exportChatMenu.contains(e.target) && e.target !== exportChatBtn) {
+        exportChatMenu.classList.add('hidden');
+    }
+});
+
+document.getElementById('clearChatBtn').addEventListener('click', async () => {
+    const activeSession = chatSessions.find(s => s.id === currentSessionId);
+    if (!activeSession || activeSession.messages.length <= 1) {
+        await showAppModal({
+            title: "Chat Already Empty",
+            message: "There are no messages to clear in this workspace."
+        });
+        return;
+    }
+
+    const confirmed = await showAppModal({
+        title: "Clear Chat Session?",
+        message: "This will permanently remove all messages in the current workspace.",
+        confirmText: "Clear Chat",
+        isConfirm: true,
+        isDanger: true
+    });
+    if (!confirmed) return;
+
+    if (abortController) {
+        abortController.abort();
+        abortController = null;
+    }
+
+    activeSession.messages = [{ role: "system", content: "You are a helpful AI assistant." }];
+    activeSession.title = "New Workspace";
+    activeSession.updatedAt = Date.now();
+    saveSessions();
 });
