@@ -112,7 +112,9 @@ the full model catalog (reproducible with
 
 ## Running locally
 
-1. **Linux only:** create and activate a virtual environment first:
+**LINUX**
+
+1. Create and activate a virtual environment first:
    ```bash
    python -m venv venv && source venv/bin/activate
    ```
@@ -124,6 +126,53 @@ the full model catalog (reproducible with
 4. Start:
    ```bash
    python app.py
+   ```
+   This runs on `http://0.0.0.0:8000` by default. If Ollama is not already
+   running, the app will start it automatically and shut it down when the
+   server exits.
+5. `index.html` opens automatically in your default browser after startup.
+
+**WINDOWS**
+
+1. Create and activate a virtual environment first (Use Windows Powershell):
+   ```bash
+   python -m venv venv
+   .\venv\Scripts\Activate.ps1
+   ```
+   If you're in PowerShell and .\venv\Scripts\Activate.ps1 gets blocked by script execution policy, run this first:
+   ```bash
+    Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+   ```
+
+2. Install dependencies:
+   ```bash
+   pip install -r requirements.txt
+   ```
+3. Install [Ollama](https://ollama.com).
+4. Start:
+   ```bash
+   python app.py
+   ```
+   This runs on `http://0.0.0.0:8000` by default. If Ollama is not already
+   running, the app will start it automatically and shut it down when the
+   server exits.
+5. `index.html` opens automatically in your default browser after startup.
+
+**MACOS**
+
+1. Create and activate a virtual environment first:
+   ```bash
+   python3 -m venv venv
+   source venv/bin/activate
+   ```
+2. Install dependencies:
+   ```bash
+   pip install -r requirements.txt
+   ```
+3. Install [Ollama](https://ollama.com).
+4. Start:
+   ```bash
+   python3 app.py
    ```
    This runs on `http://0.0.0.0:8000` by default. If Ollama is not already
    running, the app will start it automatically and shut it down when the
