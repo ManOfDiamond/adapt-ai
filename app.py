@@ -330,41 +330,52 @@ def calculate_compatibility_score(stats):
     return min(score, 100)
 
 
+# Model catalog. Last reviewed: 2026-12 (see docs/MODELS.md for the reasoning
+# behind each pick). `min_gb` is the memory needed to load the default Q4
+# weights plus a working KV cache, i.e. roughly download size + 1-2 GB.
+# Re-review this list when new Ollama releases land, and run
+# `python tools/check_model_tags.py` to confirm every tag still resolves.
 AVAILABLE_MODELS = [
-    {"id": "qwen2.5:0.5b", "name": "Qwen 2.5 (0.5B)", "min_gb": 1.0},
-    {"id": "qwen2.5:1.5b", "name": "Qwen 2.5 (1.5B)", "min_gb": 2.5},
-    {"id": "gemma2:2b", "name": "Gemma 2 (2B)", "min_gb": 3.0},
-    {"id": "llama3.2:1b", "name": "Llama 3.2 (1B)", "min_gb": 2.0},
-    {"id": "phi3:mini", "name": "Phi-3 Mini", "min_gb": 3.5},
-    {"id": "llama3.2:3b", "name": "Llama 3.2 (3B)", "min_gb": 5.0},
-    {"id": "mistral:7b", "name": "Mistral (7B)", "min_gb": 8.0},
-    {"id": "llava:7b", "name": "LLaVA (7B) - Image Understanding", "min_gb": 5.0},
-    {"id": "gemma3:4b", "name": "Gemma 3 (4B) - Image Understanding", "min_gb": 5.5},
-    {"id": "llama3.1:8b", "name": "Llama 3.1 (8B)", "min_gb": 9.0},
-    {"id": "llava:13b", "name": "LLaVA (13B) - Image Understanding", "min_gb": 9.0},
-    {"id": "gemma2:9b", "name": "Gemma 2 (9B)", "min_gb": 10.0},
-    {"id": "llama3.2-vision", "name": "Llama 3.2 Vision (11B) - Image Understanding", "min_gb": 7.5},
+    {"id": "qwen3:0.6b", "name": "Qwen 3 (0.6B)", "min_gb": 1.0},
+    {"id": "gemma3:1b", "name": "Gemma 3 (1B)", "min_gb": 1.5},
+    {"id": "qwen3:1.7b", "name": "Qwen 3 (1.7B)", "min_gb": 2.5},
+    {"id": "llama3.2:3b", "name": "Llama 3.2 (3B)", "min_gb": 3.0},
+    {"id": "phi4-mini", "name": "Phi-4 Mini (3.8B)", "min_gb": 3.5},
+    {"id": "qwen3:4b", "name": "Qwen 3 (4B)", "min_gb": 3.5},
+    {"id": "gemma3:4b", "name": "Gemma 3 (4B) - Image Understanding", "min_gb": 4.5},
+    {"id": "qwen3:8b", "name": "Qwen 3 (8B)", "min_gb": 6.5},
+    {"id": "qwen2.5vl:7b", "name": "Qwen 2.5 VL (7B) - Image Understanding", "min_gb": 7.5},
+    {"id": "llama3.2-vision", "name": "Llama 3.2 Vision (11B) - Image Understanding", "min_gb": 9.5},
+    {"id": "gemma3:12b", "name": "Gemma 3 (12B) - Image Understanding", "min_gb": 10.0},
+    {"id": "phi4", "name": "Phi-4 (14B)", "min_gb": 11.0},
+    {"id": "qwen3:14b", "name": "Qwen 3 (14B)", "min_gb": 11.5},
+    {"id": "gemma3:27b", "name": "Gemma 3 (27B) - Image Understanding", "min_gb": 20.0},
+    {"id": "qwen3:30b", "name": "Qwen 3 (30B MoE, 3B active)", "min_gb": 21.0},
 ]
 
+# One pick per VRAM tier: the strongest catalog model whose `min_gb` fits
+# inside the band's lower bound. Reasoning per tier is in docs/MODELS.md.
 VRAM_RECOMMENDATION_BANDS = [
-    {"min_gb": 0.0, "max_gb": 1.5, "model_id": "qwen2.5:0.5b"},
-    {"min_gb": 1.5, "max_gb": 2.5, "model_id": "qwen2.5:1.5b"},
-    {"min_gb": 2.5, "max_gb": 3.5, "model_id": "llama3.2:1b"},
-    {"min_gb": 3.5, "max_gb": 4.5, "model_id": "phi3:mini"},
-    {"min_gb": 4.5, "max_gb": 5.5, "model_id": "llama3.2:3b"},
-    {"min_gb": 5.5, "max_gb": 7.5, "model_id": "mistral:7b"},
-    {"min_gb": 7.5, "max_gb": 9.0, "model_id": "mistral:7b"},
-    {"min_gb": 9.0, "max_gb": 10.0, "model_id": "llama3.1:8b"},
-    {"min_gb": 10.0, "max_gb": 12.0, "model_id": "gemma2:9b"},
-    {"min_gb": 12.0, "max_gb": float("inf"), "model_id": "gemma2:9b"},
+    {"min_gb": 0.0, "max_gb": 1.5, "model_id": "qwen3:0.6b"},
+    {"min_gb": 1.5, "max_gb": 2.5, "model_id": "gemma3:1b"},
+    {"min_gb": 2.5, "max_gb": 3.5, "model_id": "qwen3:1.7b"},
+    {"min_gb": 3.5, "max_gb": 4.5, "model_id": "qwen3:4b"},
+    {"min_gb": 4.5, "max_gb": 6.5, "model_id": "gemma3:4b"},
+    {"min_gb": 6.5, "max_gb": 10.0, "model_id": "qwen3:8b"},
+    {"min_gb": 10.0, "max_gb": 12.0, "model_id": "gemma3:12b"},
+    {"min_gb": 12.0, "max_gb": 20.0, "model_id": "qwen3:14b"},
+    {"min_gb": 20.0, "max_gb": 24.0, "model_id": "gemma3:27b"},
+    {"min_gb": 24.0, "max_gb": float("inf"), "model_id": "qwen3:30b"},
 ]
+
+DEFAULT_MODEL_ID = VRAM_RECOMMENDATION_BANDS[0]["model_id"]
 
 
 def recommend_model_for_vram(vram_gb: float) -> str:
     for band in VRAM_RECOMMENDATION_BANDS:
         if band["min_gb"] <= vram_gb < band["max_gb"]:
             return band["model_id"]
-    return "qwen2.5:0.5b"
+    return DEFAULT_MODEL_ID
 
 @app.get("/api/benchmark")
 async def benchmark_hardware():
@@ -452,6 +463,14 @@ def compress_context_safeguard(messages: list) -> list:
         return [system_prompt, {"role": "user", "content": "[Context compressed.]"}, *recent_conversation]
     return messages
 
+def model_supports_thinking(model: str) -> bool:
+    try:
+        capabilities = ollama.show(model).get("capabilities") or []
+    except Exception:
+        return False
+    return "thinking" in capabilities
+
+
 @app.post("/api/chat")
 async def chat_stream(payload: ChatPayload):
     safe_messages = compress_context_safeguard(payload.messages)
@@ -488,8 +507,16 @@ async def chat_stream(payload: ChatPayload):
                 yield f"data: {json.dumps({'content': '⚠️ Model download failed. Check VS Code terminal.'})}\n\n"
                 return 
 
+        # Qwen 3 (and other thinking-capable models) would otherwise spend
+        # time on a hidden reasoning trace (or leak <think> tags into the
+        # reply on some Ollama versions). The UI only renders `content`, so
+        # turn thinking off for models that report the capability.
+        chat_kwargs = {}
+        if model_supports_thinking(payload.model):
+            chat_kwargs["think"] = False
+
         try:
-            stream = ollama.chat(model=payload.model, messages=safe_messages, stream=True, options=chat_options)
+            stream = ollama.chat(model=payload.model, messages=safe_messages, stream=True, options=chat_options, **chat_kwargs)
             for chunk in stream:
                 yield f"data: {json.dumps({'content': chunk['message']['content']})}\n\n"
         except Exception as e:

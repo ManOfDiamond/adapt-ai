@@ -67,10 +67,11 @@ on-device, what requires internet, and how data is handled.
    with an `nvidia-smi` fallback on Linux) and scores your machine's
    compatibility for running local LLMs.
 2. **Recommends a model:** matches your available memory against a catalog of
-   Ollama models, including Qwen 2.5, Gemma 2/3, Phi-3, Mistral, LLaVA,
-   Llama 3.1, Llama 3.2, and Llama 3.2 Vision. The default recommendation is
-   driven by VRAM bands; see [docs/MODELS.md](docs/MODELS.md) for the full
-   catalog and licenses.
+   Ollama models, including Qwen 3, Gemma 3, Phi-4, Llama 3.2 / 3.2 Vision
+   and Qwen 2.5 VL, from 0.6B up to a 30B mixture-of-experts model for
+   24 GB GPUs. The default recommendation is driven by VRAM bands; see
+   [docs/MODELS.md](docs/MODELS.md) for the full catalog, licenses, and the
+   reasoning behind each band's pick.
 3. **Live telemetry:** once you launch the workspace, RAM/VRAM usage is
    polled and charted in real time.
 4. **Chat:** streams responses from your locally-running Ollama model, with
@@ -182,8 +183,8 @@ the full model catalog (reproducible with
 ### Sample usage
 
 1. Click **Initialize Scan** — the app reads your RAM/VRAM and shows a
-   compatibility score plus a recommended model (e.g. `qwen2.5:0.5b` on a
-   modest laptop, or `mistral:7b` on an 8 GB-class GPU).
+   compatibility score plus a recommended model (e.g. `qwen3:0.6b` on a
+   modest laptop, or `qwen3:8b` on an 8 GB-class GPU).
 2. Click **Launch Workspace** to open the chat interface; live RAM/VRAM
    telemetry starts polling in the sidebar.
 3. Type a message and send it, tokens stream in as the model generates
@@ -222,6 +223,25 @@ the full model catalog (reproducible with
 - Model downloads happen on first use if the recommended model isn't already
   pulled locally, which can take a while depending on model size and
   connection speed.
+
+## Keeping the model list current
+
+The model catalog and VRAM bands in `app.py` are a hand-picked snapshot
+(last reviewed December 2026) and **should be re-reviewed periodically as new
+Ollama releases land**, so the app doesn't keep recommending an older,
+weaker model for a hardware tier. To catch tags that Ollama renames or
+retires, run:
+
+```bash
+python tools/check_model_tags.py --sizes
+```
+
+It checks every catalog tag against the Ollama registry (standard library
+only, no Ollama install needed) and exits non-zero on a missing tag or an
+inconsistent band; `.github/workflows/check-model-tags.yml` runs it weekly.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and
+[docs/MODELS.md](docs/MODELS.md#keeping-the-catalog-current) for the review
+process.
 
 ## License
 

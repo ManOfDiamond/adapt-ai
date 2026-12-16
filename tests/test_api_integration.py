@@ -34,7 +34,7 @@ class TestHardwareEndpoints:
         assert body["safe"] is True
         assert body["compatibility_score"] == 5
         assert body["memory"]["has_gpu"] is False
-        assert body["recommendation"] == "qwen2.5:0.5b"
+        assert body["recommendation"] == "qwen3:0.6b"
         assert body["catalog"] == adapt_app.AVAILABLE_MODELS
 
     def test_benchmark_gpu_equipped(self, client, monkeypatch):
@@ -51,7 +51,7 @@ class TestHardwareEndpoints:
         assert body["safe"] is True
         assert body["compatibility_score"] == 75
         assert body["memory"]["has_gpu"] is True
-        assert body["recommendation"] == "mistral:7b"
+        assert body["recommendation"] == "qwen3:8b"
 
     def test_benchmark_error_fallback(self, client, monkeypatch):
         monkeypatch.setattr(
@@ -159,6 +159,24 @@ class TestChatEndpoints:
         assert res.status_code == 200
         events = parse_sse_events(res.text)
         assert any("Model download failed" in e["content"] for e in events)
+
+    def test_chat_disables_thinking_only_for_thinking_models(self, client, monkeypatch):
+        capabilities = {"qwen3:4b": ["completion", "thinking"], "gemma3:4b": ["completion", "vision"]}
+        seen_kwargs = {}
+
+        def fake_chat(model, messages, stream=True, options=None, **kwargs):
+            seen_kwargs[model] = kwargs
+            yield {"message": {"content": "ok"}}
+
+        monkeypatch.setattr(adapt_app.ollama, "show", lambda name: {"capabilities": capabilities[name]})
+        monkeypatch.setattr(adapt_app.ollama, "chat", fake_chat)
+
+        for model_id in capabilities:
+            res = client.post("/api/chat", json={"model": model_id, "messages": [{"role": "user", "content": "hi"}]})
+            assert res.status_code == 200
+
+        assert seen_kwargs["qwen3:4b"] == {"think": False}
+        assert seen_kwargs["gemma3:4b"] == {}
 
     def test_chat_stream_error_yields_system_alert(self, client, monkeypatch):
         monkeypatch.setattr(adapt_app.ollama, "show", lambda _: {"ok": True})

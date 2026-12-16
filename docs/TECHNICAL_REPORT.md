@@ -24,9 +24,9 @@ quantization step in this project's own code.
 
 ## Model size
 
-See [MODELS.md](MODELS.md) for the full table. Sizes range from **398 MB**
-(`qwen2.5:0.5b`) up to **8.0 GB** (`llava:13b`), covering everything from
-low-RAM laptops to 8 GB-class GPUs.
+See [MODELS.md](MODELS.md) for the full table. Sizes range from **0.52 GB**
+(`qwen3:0.6b`) up to **18.6 GB** (`qwen3:30b`), covering everything from
+low-RAM laptops to 24 GB-class GPUs.
 
 ## Tested device
 
@@ -62,6 +62,12 @@ figures.
 
 `llava:13b` and `llama3.2-vision` were not benchmarked (large downloads,
 skipped for time). All other catalog models were run to completion.
+
+> **Note:** this table was measured against the catalog *before* the
+> December 2026 refresh (see [MODELS.md](MODELS.md)), so most of these tags
+> are no longer recommended. It still shows how throughput scales with size
+> class on this GPU; re-run `benchmark_models.sh` to measure the current
+> catalog.
 
 A few things worth noting in this data:
 
@@ -111,11 +117,14 @@ The parts of the system that are meaningfully evaluable are:
   RAM/VRAM inputs, the score is fully reproducible.
 - **Model recommendation** — `recommend_model_for_vram` maps detected VRAM
   to a specific model tag using fixed bands (see [MODELS.md](MODELS.md)).
-  The tested device above (8 GB VRAM) was recommended `mistral:7b`, which
-  the latency table confirms loads and runs successfully at ~52 tokens/sec
-  with full GPU offload — the recommendation held up in practice.
+  The tested device above (8 GB VRAM) was recommended `mistral:7b` under the
+  old bands, which the latency table confirms loads and runs successfully at
+  ~52 tokens/sec with full GPU offload — the recommendation held up in
+  practice. Under the refreshed bands the same device gets `qwen3:8b`
+  (5.23 GB of weights vs `mistral:7b`'s 4.37 GB, same size class), which
+  has not been benchmarked on it yet.
 - **Chat quality** — inherited entirely from whichever upstream Ollama model
-  is selected (Qwen 2.5, Gemma, Phi-3, Mistral, Llama, LLaVA); Adapt AI does
+  is selected (Qwen 3, Gemma 3, Phi-4, Llama 3.2, Qwen 2.5 VL); Adapt AI does
   not alter model outputs beyond the context-compression safeguard in
   `compress_context_safeguard`, so model-quality evaluation would really be
   an evaluation of those upstream models, not of this project.

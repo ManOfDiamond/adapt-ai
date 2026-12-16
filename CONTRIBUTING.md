@@ -123,3 +123,28 @@ This project participates in **Winter of Code** by **OSDC**. A few extra rules a
 - You must claim an issue on [woc.osdc.dev](https://woc.osdc.dev) before you start working on it. A claim made only in a GitHub comment doesn't count.
 - Wait for your claim to be approved by a mentor before you begin; starting work before approval risks it being rejected or given to someone else.
 - Every PR must mention **"Fixes #x"** (with the real issue number) in its description, so it links correctly and closes the issue automatically on merge.
+
+## Changing or reviewing the model catalog
+
+The catalog (`AVAILABLE_MODELS`) and VRAM bands (`VRAM_RECOMMENDATION_BANDS`)
+in `app.py` are a hand-picked snapshot of Ollama's library. **They should be
+re-reviewed periodically as new Ollama releases land** (a new model family,
+or at least every few months), so each hardware tier gets the best model
+that actually fits it.
+
+When you add, remove or re-pick a model:
+
+1. Use the tag's real download size from the Ollama registry
+   (`python tools/check_model_tags.py --sizes`) and set `min_gb` to roughly
+   size + 1–2 GB for the KV cache.
+2. Keep the bands contiguous, and make sure each band's model fits the
+   band's lower bound (`min_gb` <= band `min_gb`).
+3. Run `python tools/check_model_tags.py` — it must exit 0. The same check
+   runs weekly in CI (`.github/workflows/check-model-tags.yml`) to catch tags
+   Ollama renames or retires.
+4. Update the expected recommendations in `tests/` and run `pytest -v`.
+5. Update [docs/MODELS.md](docs/MODELS.md): the license and size tables, the
+   band table with the reasoning for each pick, and the "last reviewed" date
+   (also in the comment above `AVAILABLE_MODELS` in `app.py`).
+6. If you have the hardware, re-run [`docs/benchmark_models.sh`](docs/benchmark_models.sh)
+   and update the latency table in [docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md).

@@ -9,11 +9,13 @@
 #
 # Usage:
 #   ./benchmark_models.sh                # benchmark every model in the catalog
-#   ./benchmark_models.sh qwen2.5:0.5b mistral:7b   # benchmark only specific models
+#   ./benchmark_models.sh qwen3:0.6b qwen3:8b   # benchmark only specific models
 #
 # Note: this will `ollama pull` any model not already present, which can be
-# a multi-GB download for the larger models (llava:13b is 8GB). Pass
+# a multi-GB download for the larger models (gemma3:27b is ~17GB). Pass
 # specific model tags as arguments if you don't want to pull everything.
+# The default list mirrors AVAILABLE_MODELS in app.py; models that don't fit
+# an 8 GB GPU are commented out.
 
 set -euo pipefail
 
@@ -21,19 +23,21 @@ PROMPT="Explain photosynthesis in two sentences."
 OUTPUT_MD="benchmark_results.md"
 
 DEFAULT_MODELS=(
-  "qwen2.5:0.5b"
-  "qwen2.5:1.5b"
-  "gemma2:2b"
-  "gemma3:4b"
-  "phi3:mini"
-  "llama3.2:1b"
+  "qwen3:0.6b"
+  "gemma3:1b"
+  "qwen3:1.7b"
   "llama3.2:3b"
-  "mistral:7b"
-  "llava:7b"
-  "llama3.1:8b"
-  #"llava:13b"
-  "gemma2:9b"
+  "phi4-mini"
+  "qwen3:4b"
+  "gemma3:4b"
+  "qwen3:8b"
+  "qwen2.5vl:7b"
   #"llama3.2-vision"
+  #"gemma3:12b"
+  #"phi4"
+  #"qwen3:14b"
+  #"gemma3:27b"
+  #"qwen3:30b"
 )
 
 if [ "$#" -gt 0 ]; then
