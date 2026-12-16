@@ -257,7 +257,85 @@ textarea:focus-visible {
 }
 .ai-btn-ghost:hover { background: var(--ai-border-focus); color: #020617; border-color: var(--ai-border-focus); }
 
-/* Theme toggle hover: swap button background and icon color */
+/* Sidebar chat list items (theme-aware) */
+.ai-chat-item {
+  border-color: transparent;
+  color: var(--ai-text-muted);
+}
+.ai-chat-item:hover {
+  background: var(--ai-surface-hover);
+  color: var(--ai-text);
+}
+.ai-chat-item-active {
+  background: var(--ai-accent-soft);
+  border-color: var(--ai-accent);
+  color: var(--ai-accent);
+}
+
+/* Chat bubbles */
+.ai-chat-bubble-user {
+  background: #ffffff; color: var(--ai-text);
+  border: 1px solid var(--ai-border);
+  border-radius: 1rem 1rem 0.25rem 1rem;
+}
+.ai-chat-bubble-assistant {
+  background: var(--ai-surface-hover);
+  color: var(--ai-text);
+  border: 1px solid var(--ai-border);
+  border-radius: 1rem 1rem 1rem 0.25rem;
+}
+
+/* Code blocks & console output (no horizontal overflow) */
+.ai-code-block {
+  background: #070a12;
+  border: 1px solid var(--ai-border);
+  border-radius: var(--ai-radius-sm);
+  overflow: auto;
+  max-width: 100%;
+}
+.ai-code-block code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  color: var(--ai-text);
+}
+.ai-console-output {
+  background: #070a12;
+  border: 1px solid var(--ai-border);
+  border-radius: var(--ai-radius-sm);
+  padding: 0.6rem 0.75rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.68rem;
+  overflow: auto;
+  max-width: 100%;
+  white-space: pre-wrap;
+}
+.ai-console-output.ok { color: var(--ai-emerald); border-color: rgba(16, 185, 129, 0.35); }
+.ai-console-output.err { color: var(--ai-red); border-color: rgba(244, 63, 94, 0.35); }
+.ai-console-output.info { color: var(--ai-text-muted); }
+
+.prose pre {
+  background: var(--ai-surface);
+  border: 1px solid var(--ai-border);
+  border-radius: var(--ai-radius-sm);
+  overflow-x: auto;
+  margin: 8px 0;
+}
+.prose code {
+  background: var(--ai-surface-hover);
+  color: var(--ai-accent);
+  border: 1px solid var(--ai-border);
+  border-radius: 0.35rem;
+}
+
+/* Light theme overrides for code/console */
+[data-theme="light"] .ai-code-block,
+[data-theme="light"] .ai-console-output,
+[data-theme="light"] .prose pre {
+  background: #f1f5f9;
+  border-color: rgba(0, 0, 0, 0.08);
+  color: var(--ai-text);
+}
+[data-theme="light"] .ai-code-block code { color: var(--ai-text); }
 #themeToggle:hover {
   background: var(--ai-accent);
   border-color: var(--ai-accent);

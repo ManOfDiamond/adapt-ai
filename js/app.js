@@ -187,7 +187,7 @@ function renderSidebar() {
     
     chatSessions.forEach(session => {
         const isActive = session.id === currentSessionId;
-        const activeClasses = isActive ? "bg-slate-800 border-cyan-500/50 text-cyan-300" : "border-transparent hover:bg-slate-800/50 text-slate-300 hover:text-slate-100";
+        const activeClasses = isActive ? "ai-chat-item-active" : "ai-chat-item";
         
         listContainer.insertAdjacentHTML('beforeend', `
         <div onclick="switchWorkspace('${session.id}')" class="group flex items-center justify-between p-3 rounded-lg border ${activeClasses} cursor-pointer transition-all">
@@ -358,12 +358,12 @@ function attachCodeSandboxActionButtons(containerId) {
         widget.innerHTML = `
             <div class="flex items-center gap-2 flex-wrap">
                 <button type="button" class="run-code-btn bg-emerald-400/10 hover:bg-emerald-400/20 text-emerald-400 text-[10px] font-mono font-semibold px-2.5 py-1 rounded border border-emerald-400/20 active:scale-95 transition-all">▶ Execute Python</button>
-                <button type="button" class="copy-btn copy-code-btn bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-[10px] font-mono font-semibold px-2.5 py-1 rounded border border-white/10 active:scale-95 transition-all">Copy</button>
+                <button type="button" class="copy-btn copy-code-btn ai-btn-ghost">Copy</button>
             </div>
             <div class="console-wrapper hidden mt-2 bg-slate-950 border border-white/5 rounded-lg p-2 shadow-inner">
                 <div class="flex items-center justify-between border-b border-white/5 pb-1 mb-1.5">
                     <span class="text-[10px] font-mono uppercase tracking-wider text-slate-500">Output</span>
-                    <button type="button" class="copy-btn copy-output-btn bg-slate-900 hover:bg-slate-800 text-slate-300 text-[10px] font-mono font-semibold px-2 py-0.5 rounded border border-white/10 active:scale-95 transition-all">Copy</button>
+                    <button type="button" class="copy-btn copy-output-btn ai-btn-ghost">Copy</button>
                 </div>
                 <div class="console-output font-mono text-[11px] text-emerald-400 whitespace-pre-wrap"></div>
             </div>
@@ -492,7 +492,7 @@ async function generateResponse(activeSession) {
     chatHistory.insertAdjacentHTML('beforeend', `
         <div class="flex items-start gap-4 w-full">
         <div class="w-8 h-8 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-500 flex items-center justify-center text-white shrink-0 shadow-lg shadow-cyan-500/20">V</div>
-        <div id="${aiResponseId}" class="bg-slate-800/80 p-4 rounded-2xl rounded-tl-sm text-sm text-slate-200 border border-white/5 w-full max-w-[85%] prose prose-invert">
+        <div id="${aiResponseId}" class="ai-chat-bubble-assistant p-4 rounded-2xl rounded-tl-sm text-sm border w-full max-w-[85%] prose">
             <span class="animate-pulse">Initializing request...</span>
         </div>
         </div>
