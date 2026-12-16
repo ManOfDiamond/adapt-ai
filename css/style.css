@@ -141,9 +141,6 @@ textarea:focus-visible {
   flex-direction: column;
   z-index: 20;
 }
-.ai-sidebar:not(.hidden) + main { margin-left: 18rem; }
-.ai-sidebar.collapsed:not(.hidden) { width: 4.5rem; }
-.ai-sidebar.collapsed:not(.hidden) + main { margin-left: 4.5rem; }
 
 /* Right sidebar (telemetry) */
 .ai-right-sidebar {
@@ -206,15 +203,37 @@ textarea:focus-visible {
 
 /* ---- Chat ---- */
 .ai-chat-bubble-user {
-  background: #ffffff; color: var(--ai-text);
+  background: var(--ai-surface); color: var(--ai-text);
   border: 1px solid var(--ai-border);
   border-radius: 1rem 1rem 0.25rem 1rem;
+  max-width: 90%;
+  box-sizing: border-box;
 }
 .ai-chat-bubble-assistant {
-  background: var(--ai-surface-hover);
+  background: var(--ai-surface);
   color: var(--ai-text);
   border: 1px solid var(--ai-border);
   border-radius: 1rem 1rem 1rem 0.25rem;
+  max-width: 90%;
+  box-sizing: border-box;
+}
+
+/* Light theme adjustments for chat backgrounds */
+[data-theme="light"] .ai-chat-bubble-user {
+  background: #f8fafc;
+  border-color: rgba(0, 0, 0, 0.08);
+}
+[data-theme="light"] .ai-chat-bubble-assistant {
+  background: #f1f5f9;
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+/* Make chat bubbles extend further in wide layouts */
+@media (min-width: 1024px) {
+  .ai-chat-bubble-user,
+  .ai-chat-bubble-assistant {
+    max-width: 95%;
+  }
 }
 .ai-attachment-preview {
   background: var(--ai-accent-soft);
@@ -272,19 +291,6 @@ textarea:focus-visible {
   color: var(--ai-accent);
 }
 
-/* Chat bubbles */
-.ai-chat-bubble-user {
-  background: #ffffff; color: var(--ai-text);
-  border: 1px solid var(--ai-border);
-  border-radius: 1rem 1rem 0.25rem 1rem;
-}
-.ai-chat-bubble-assistant {
-  background: var(--ai-surface-hover);
-  color: var(--ai-text);
-  border: 1px solid var(--ai-border);
-  border-radius: 1rem 1rem 1rem 0.25rem;
-}
-
 /* Code blocks & console output (no horizontal overflow) */
 .ai-code-block {
   background: #070a12;
@@ -313,6 +319,10 @@ textarea:focus-visible {
 .ai-console-output.err { color: var(--ai-red); border-color: rgba(244, 63, 94, 0.35); }
 .ai-console-output.info { color: var(--ai-text-muted); }
 
+.prose {
+  color: var(--ai-text);
+  max-width: none;
+}
 .prose pre {
   background: var(--ai-surface);
   border: 1px solid var(--ai-border);
@@ -380,6 +390,10 @@ textarea:focus-visible {
 .ai-console-output.err { color: var(--ai-red); border-color: rgba(244, 63, 94, 0.35); }
 .ai-console-output.info { color: var(--ai-text-muted); }
 
+.prose {
+  color: var(--ai-text);
+  max-width: none;
+}
 .prose pre {
   background: var(--ai-surface);
   border: 1px solid var(--ai-border);
@@ -452,8 +466,6 @@ input[type="range"]::-webkit-slider-thumb {
     border-color: var(--ai-border);
   }
   .ai-sidebar.open { transform: translateX(0); }
-  .ai-sidebar:not(.hidden) + main { margin-left: 0; }
-  .ai-sidebar.collapsed { width: 100%; }
 
   .ai-right-sidebar { display: none !important; }
 
@@ -474,9 +486,7 @@ input[type="range"]::-webkit-slider-thumb {
     border-bottom: none;
   }
   .ai-sidebar.open { transform: none; }
-  .ai-sidebar:not(.hidden) + main { margin-left: 18rem; }
-  .ai-sidebar.collapsed:not(.hidden) + main { margin-left: 4.5rem; }
-  .ai-right-sidebar { display: flex; }
+      .ai-right-sidebar { display: flex; }
   .mobile-backdrop { display: none; }
 }
 

@@ -492,7 +492,7 @@ async function generateResponse(activeSession) {
     chatHistory.insertAdjacentHTML('beforeend', `
         <div class="flex items-start gap-4 w-full">
         <div class="w-8 h-8 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-500 flex items-center justify-center text-white shrink-0 shadow-lg shadow-cyan-500/20">V</div>
-        <div id="${aiResponseId}" class="ai-chat-bubble-assistant p-4 rounded-2xl rounded-tl-sm text-sm border w-full max-w-[85%] prose">
+        <div id="${aiResponseId}" class="ai-chat-bubble-assistant p-4 rounded-2xl rounded-tl-sm text-sm border prose">
             <span class="animate-pulse">Initializing request...</span>
         </div>
         </div>
