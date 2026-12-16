@@ -1,0 +1,26 @@
+name: Check model tags
+
+# Flags catalog tags in app.py that Ollama has renamed or retired, before a
+# user's pull fails. Runs weekly, on changes to the catalog, and on demand.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+  push:
+    paths:
+      - app.py
+      - tools/check_model_tags.py
+  pull_request:
+    paths:
+      - app.py
+      - tools/check_model_tags.py
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python tools/check_model_tags.py --sizes

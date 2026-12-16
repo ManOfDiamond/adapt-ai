@@ -86,21 +86,28 @@ class TestModelRecommendation:
     @pytest.mark.parametrize(
         "vram_gb,expected_model",
         [
-            (-1.0, "qwen2.5:0.5b"),
-            (0.5, "qwen2.5:0.5b"),
-            (1.5, "qwen2.5:1.5b"),
-            (2.5, "llama3.2:1b"),
-            (3.5, "phi3:mini"),
-            (4.5, "llama3.2:3b"),
-            (6.0, "mistral:7b"),
-            (8.0, "mistral:7b"),
-            (9.0, "llama3.1:8b"),
-            (10.0, "gemma2:9b"),
-            (24.0, "gemma2:9b"),
+            (-1.0, "qwen3:0.6b"),
+            (0.5, "qwen3:0.6b"),
+            (1.5, "gemma3:1b"),
+            (2.5, "qwen3:1.7b"),
+            (3.5, "qwen3:4b"),
+            (4.5, "gemma3:4b"),
+            (6.0, "gemma3:4b"),
+            (6.5, "qwen3:8b"),
+            (8.0, "qwen3:8b"),
+            (10.0, "gemma3:12b"),
+            (12.0, "qwen3:14b"),
+            (20.0, "gemma3:27b"),
+            (24.0, "qwen3:30b"),
         ],
     )
     def test_vram_recommendation_bands(self, vram_gb, expected_model):
         assert adapt_app.recommend_model_for_vram(vram_gb) == expected_model
+
+    def test_every_band_points_at_a_catalog_model(self):
+        catalog_ids = {m["id"] for m in adapt_app.AVAILABLE_MODELS}
+        for band in adapt_app.VRAM_RECOMMENDATION_BANDS:
+            assert band["model_id"] in catalog_ids
 
 
 class TestContextCompression:
