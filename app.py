@@ -2,7 +2,8 @@ import atexit
 import asyncio
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import ollama
 import psutil
@@ -46,7 +47,8 @@ app = FastAPI(lifespan=lifespan)
 
 OLLAMA_HOST = "127.0.0.1"
 OLLAMA_PORT = 11434
-INDEX_HTML_PATH = Path(__file__).with_name("index.html").resolve()
+BASE_DIR = Path(__file__).resolve().parent
+INDEX_HTML_PATH = BASE_DIR / "index.html"
 MAX_EXEC_OUTPUT_BYTES = int(os.environ.get("ADAPT_AI_MAX_EXEC_OUTPUT_BYTES", 16384))
 EXEC_TIMEOUT_SECONDS = int(os.environ.get("ADAPT_AI_EXEC_TIMEOUT_SECONDS", 5))
 
@@ -65,6 +67,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Serve the static frontend over HTTP. ES modules cannot be loaded from file://
+# in modern browsers, so index.html and its assets must come from this server.
+app.mount("/css", StaticFiles(directory=BASE_DIR / "css"), name="css")
+app.mount("/js", StaticFiles(directory=BASE_DIR / "js"), name="js")
+
+
+@app.get("/", include_in_schema=False)
+async def serve_index():
+    return FileResponse(INDEX_HTML_PATH)
+
 
 class ChatPayload(BaseModel):
     model: str
@@ -245,7 +258,7 @@ def open_index_html() -> None:
     if _browser_opened:
         return
 
-    webbrowser.open(INDEX_HTML_PATH.as_uri(), new=1, autoraise=True)
+    webbrowser.open("http://127.0.0.1:8000/", new=1, autoraise=True)
     _browser_opened = True
 
 
@@ -256,8 +269,9 @@ async def launch_app_side_effects() -> None:
     except FileNotFoundError:
         print("[Adapt AI] Warning: Ollama binary not found on PATH.")
 
-    await asyncio.sleep(0.5)
-    open_index_html()
+    # Defer opening the browser until after lifespan startup completes, so the
+    # server is actually listening when the page is requested.
+    asyncio.get_running_loop().call_later(1.0, open_index_html)
 
 
 atexit.register(stop_ollama_if_started)
@@ -486,7 +500,14 @@ async def chat_stream(payload: ChatPayload):
             except Exception as e:
                 print(f"\n[Adapt AI] Warning: Pull interrupted: {e}")
                 yield f"data: {json.dumps({'content': '⚠️ Model download failed. Check VS Code terminal.'})}\n\n"
-                return 
+                return
+        except Exception as e:
+            # Ollama may be entirely unreachable (not just missing the model).
+            # Yield a clean SSE error instead of crashing the stream, which
+            # would otherwise produce an incomplete-chunked-encoding error.
+            print(f"[Backend Error] Ollama show failed: {e}")
+            yield f"data: {json.dumps({'content': '⚠️ **System Alert:** Ollama is not reachable. Ensure it is running.'})}\n\n"
+            return
 
         try:
             stream = ollama.chat(model=payload.model, messages=safe_messages, stream=True, options=chat_options)
