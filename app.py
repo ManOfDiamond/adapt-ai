@@ -116,6 +116,27 @@ def get_preferred_cuda_visible_devices() -> Optional[str]:
     return None
 
 
+def get_apple_silicon_stats():
+    """Return unified-memory stats for macOS Apple Silicon, or None."""
+    if platform.system() == "Darwin" and (
+        platform.machine().startswith("arm") or platform.processor() == "arm"
+    ):
+        vm = psutil.virtual_memory()
+        total_ram_gb = round(vm.total / (1024 ** 3), 2)
+        # Conservative: reserve ~20 % for the OS; the rest is available to
+        # GPU processes via Unified Memory.
+        vram_total = round(total_ram_gb * 0.8, 2)
+        vram_used = round(vm.used / (1024 ** 3), 2)
+        vram_free = round(max(0.0, vram_total - vram_used), 2)
+        return {
+            "gpu_total_vram_gb": vram_total,
+            "gpu_free_vram_gb": vram_free,
+            "gpu_used_vram_gb": vram_used,
+            "has_gpu": True,
+        }
+    return None
+
+
 def stop_external_ollama_processes() -> None:
     current_pid = os.getpid()
     for process in psutil.process_iter(["pid", "name", "cmdline"]):
@@ -242,6 +263,12 @@ def get_memory_stats():
         "gpu_used_vram_gb": 0.0,
         "has_gpu": False
     }
+
+    # 1. Apple Silicon unified memory
+    apple_stats = get_apple_silicon_stats()
+    if apple_stats:
+        stats.update(apple_stats)
+        return stats
 
     def apply_gpu_stats(memory_total_mb, memory_free_mb, memory_used_mb):
         stats["gpu_total_vram_gb"] = round(memory_total_mb / 1024.0, 2)
