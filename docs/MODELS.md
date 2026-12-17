@@ -106,8 +106,10 @@ for vision).
 ## Benchmarks
 
 Measured with [`scripts/benchmark_models.py`](../scripts/benchmark_models.py),
-a cross-platform Python CLI (Windows, macOS, Linux) that replaces the old
-`docs/benchmark_models.sh`. It uses only the standard library and the
+a cross-platform Python CLI (Windows, macOS, Linux). The original shell
+script, [`docs/benchmark_models.sh`](benchmark_models.sh), is kept for
+backward compatibility on Linux/macOS, but it doesn't record peak RAM/VRAM
+or JSON. The Python script uses only the standard library and the
 project's existing dependencies, and reuses the app's own RAM/VRAM reader
 (`get_memory_stats` in `app.py`), so the numbers match what the scan sees.
 

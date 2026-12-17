@@ -84,10 +84,10 @@ A few things worth noting in this data:
   in the catalog, likely reflecting real differences in how those model
   files are structured/loaded rather than pure parameter count.
 
-This table was produced with the old `benchmark_models.sh` shell script. It
-has since been replaced by the cross-platform
-[`scripts/benchmark_models.py`](../scripts/benchmark_models.py), which also
-records peak RAM/VRAM and writes JSON plus a Markdown table; see
+This table was produced with [`benchmark_models.sh`](benchmark_models.sh)
+(Linux/macOS, kept for backward compatibility). The cross-platform
+[`scripts/benchmark_models.py`](../scripts/benchmark_models.py) also runs on
+Windows, records peak RAM/VRAM, and writes JSON plus a Markdown table; see
 [MODELS.md](MODELS.md#benchmarks).
 
 ### A real GPU-detection issue found during benchmarking
