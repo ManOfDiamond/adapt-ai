@@ -1,6 +1,9 @@
 # project-specific ignores
 generated_images/
 *.bak
+# output of scripts/benchmark_models.py
+benchmark_results.json
+benchmark_results.md
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

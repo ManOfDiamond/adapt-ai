@@ -66,8 +66,8 @@ skipped for time). All other catalog models were run to completion.
 > **Note:** this table was measured against the catalog *before* the
 > December 2026 refresh (see [MODELS.md](MODELS.md)), so most of these tags
 > are no longer recommended. It still shows how throughput scales with size
-> class on this GPU; re-run `benchmark_models.sh` to measure the current
-> catalog.
+> class on this GPU. Current-catalog results, measured with
+> `scripts/benchmark_models.py`, are in [MODELS.md](MODELS.md#benchmarks).
 
 A few things worth noting in this data:
 
@@ -84,9 +84,11 @@ A few things worth noting in this data:
   in the catalog, likely reflecting real differences in how those model
   files are structured/loaded rather than pure parameter count.
 
-Reproduce this table yourself with [`benchmark_models.sh`](benchmark_models.sh),
-which runs every catalog model once and writes a markdown table with these
-same columns.
+This table was produced with [`benchmark_models.sh`](benchmark_models.sh)
+(Linux/macOS, kept for backward compatibility). The cross-platform
+[`scripts/benchmark_models.py`](../scripts/benchmark_models.py) also runs on
+Windows, records peak RAM/VRAM, and writes JSON plus a Markdown table; see
+[MODELS.md](MODELS.md#benchmarks).
 
 ### A real GPU-detection issue found during benchmarking
 
@@ -122,7 +124,8 @@ The parts of the system that are meaningfully evaluable are:
   ~52 tokens/sec with full GPU offload — the recommendation held up in
   practice. Under the refreshed bands the same device gets `qwen3:8b`
   (5.23 GB of weights vs `mistral:7b`'s 4.37 GB, same size class), which
-  has not been benchmarked on it yet.
+  has not been benchmarked on that device yet; see [MODELS.md](MODELS.md#benchmarks)
+  for how it runs on a 6 GB GPU.
 - **Chat quality** — inherited entirely from whichever upstream Ollama model
   is selected (Qwen 3, Gemma 3, Phi-4, Llama 3.2, Qwen 2.5 VL); Adapt AI does
   not alter model outputs beyond the context-compression safeguard in

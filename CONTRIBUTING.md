@@ -146,5 +146,6 @@ When you add, remove or re-pick a model:
 5. Update [docs/MODELS.md](docs/MODELS.md): the license and size tables, the
    band table with the reasoning for each pick, and the "last reviewed" date
    (also in the comment above `AVAILABLE_MODELS` in `app.py`).
-6. If you have the hardware, re-run [`docs/benchmark_models.sh`](docs/benchmark_models.sh)
-   and update the latency table in [docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md).
+6. If you have the hardware, run `python scripts/benchmark_models.py` (works on
+   Windows, macOS and Linux) and paste the Markdown table it prints into the
+   "Benchmarks" section of [docs/MODELS.md](docs/MODELS.md#benchmarks).

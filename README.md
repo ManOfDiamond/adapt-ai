@@ -108,8 +108,9 @@ on-device, what requires internet, and how data is handled.
 See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full system diagram, data
 flow, and key design decisions, and [TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md)
 for model/runtime details, quantization, and real hardware benchmarks across
-the full model catalog (reproducible with
-[`benchmark_models.sh`](docs/benchmark_models.sh)).
+the full model catalog (reproducible on Windows, macOS or Linux with
+`python scripts/benchmark_models.py`; see
+[docs/MODELS.md](docs/MODELS.md#benchmarks)).
 
 ## Running locally
 

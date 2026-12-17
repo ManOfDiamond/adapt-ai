@@ -103,6 +103,61 @@ model is already pulled): `qwen2.5:0.5b`, `qwen2.5:1.5b`, `gemma2:2b`,
 `llava:7b`, `llava:13b` (replaced by `gemma3:4b`/`qwen2.5vl:7b`/`gemma3:12b`
 for vision).
 
+## Benchmarks
+
+Measured with [`scripts/benchmark_models.py`](../scripts/benchmark_models.py),
+a cross-platform Python CLI (Windows, macOS, Linux). The original shell
+script, [`docs/benchmark_models.sh`](benchmark_models.sh), is kept for
+backward compatibility on Linux/macOS, but it doesn't record peak RAM/VRAM
+or JSON. The Python script uses only the standard library and the
+project's existing dependencies, and reuses the app's own RAM/VRAM reader
+(`get_memory_stats` in `app.py`), so the numbers match what the scan sees.
+
+```bash
+python scripts/benchmark_models.py                       # catalog models that fit this machine
+python scripts/benchmark_models.py qwen3:0.6b gemma3:4b  # specific models
+python scripts/benchmark_models.py --all --runs 3        # whole catalog, median of 3 runs
+python scripts/benchmark_models.py --no-pull             # only models already downloaded
+```
+
+It writes `benchmark_results.json` (raw per-run data: TTFT, tokens/sec,
+Ollama's load and prompt-eval times, token counts, and baseline and peak
+RAM/VRAM, both machine-wide and for the Ollama processes) and
+`benchmark_results.md` (the table below), and prints the table. How each
+metric is measured:
+
+- **Time to first token:** wall-clock time from sending the prompt to the
+  first visible token. The model is unloaded before every run, so this is a
+  cold start that includes loading the weights, which is what you feel on
+  your first message. Thinking-capable models run with `think=False`, as
+  they do in the app's chat.
+- **Tokens/sec:** Ollama's generation rate (`eval_count / eval_duration`).
+- **Peak RAM / VRAM (model):** RAM and VRAM are sampled every 0.25 s while
+  the model loads and answers; the table shows the highest reading minus the
+  idle reading taken just before the run.
+- **Processor:** the CPU/GPU split reported by `ollama ps`. Anything other
+  than `100% GPU` means the model didn't fit in VRAM and part of it ran on
+  the CPU.
+
+### Results
+
+Measured 2026-12-17 on Windows 11, AMD Ryzen 7 7840HS, 16 GB RAM, NVIDIA
+GeForce RTX 4050 Laptop GPU (6 GB VRAM); Ollama 0.40.6. Prompt: "Explain photosynthesis in two
+sentences.", median of 3 cold-start runs per model.
+
+| Model | Processor | Time to first token | Tokens/sec | Peak RAM (model) | Peak VRAM (model) |
+|---|---|---|---|---|---|
+| `llama3.2:3b` | 100% GPU | 4.16 s | 81.57 | 0.68 GB | 2.48 GB |
+| `gemma3:4b` | 100% GPU | 7.37 s | 59.59 | 0.70 GB | 3.65 GB |
+| `qwen3:8b` | 30%/70% CPU/GPU | 9.94 s | 17.58 | 1.94 GB | 4.02 GB |
+
+`gemma3:4b` is the app's pick for this 6 GB machine and runs fully on the
+GPU. `qwen3:8b` (rated 6.5 GB, one tier up) spills about 30% onto the CPU
+here and generates about 3× slower, which supports keeping it in the
+6.5–10 GB band. The other catalog models weren't downloaded on this machine;
+to add a row, run the script and paste its table here, keeping the
+machine/date line above it.
+
 ## Keeping the catalog current
 
 Ollama's library changes: new generations land and old tags occasionally get
