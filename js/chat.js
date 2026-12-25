@@ -228,6 +228,24 @@ export function renderChatHistoryUI() {
 
 // ---------- Streaming chat ----------
 
+function createDownloadStatus({ percent }) {
+    const downloaded = percent >= 100;
+    const container = document.createElement('div');
+    container.className = 'model-download';
+
+    const label = document.createElement('div');
+    label.textContent = downloaded ? 'Loading model...' : `Downloading model: ${percent}%`;
+
+    const bar = document.createElement('progress');
+    bar.max = 100;
+    bar.setAttribute('aria-label', 'Model download');
+    // Without a value the bar shows activity instead of an amount.
+    if (!downloaded) bar.value = percent;
+
+    container.append(label, bar);
+    return container;
+}
+
 export async function generateResponse(activeSession) {
     const chatHistory = document.getElementById('chatHistory');
     const selectedModelId = getSelectedModelId();
@@ -259,12 +277,14 @@ export async function generateResponse(activeSession) {
 
     let currentReply = "";
 
-    const result = await streamChat(payload, signal, (content) => {
-        if (aiBubble.querySelector('.animate-pulse')) aiBubble.innerHTML = '';
+    const result = await streamChat(payload, signal, (content, download) => {
         currentReply += content;
         aiBubble.innerHTML = marked.parse(currentReply);
+        if (download) aiBubble.appendChild(createDownloadStatus(download));
         chatHistory.scrollTop = chatHistory.scrollHeight;
     });
+    // Not part of the reply, so keep it out of the saved message.
+    aiBubble.querySelector('.model-download')?.remove();
 
     if (result.ok) {
         activeSession.messages.push({ role: "assistant", content: currentReply });

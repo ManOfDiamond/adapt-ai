@@ -87,9 +87,10 @@
           </div>
 
           <button id="scanBtn" class="mt-6 ai-btn ai-btn-primary px-8 py-3.5">Initialize Scan</button>
+          <button type="button" id="cancelScanBtn" class="hidden mt-6 ai-btn ai-btn-danger px-8 py-3.5">Cancel Scan</button>
 
           <div class="ai-divide grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x w-full mt-8">
-            <div class="p-6 font-mono text-xs h-56 overflow-y-auto ai-text-muted ai-terminal" id="terminalLogs">
+            <div class="p-6 font-mono text-xs h-56 overflow-y-auto ai-text-muted ai-terminal" id="terminalLogs" role="log" aria-label="Scan progress">
               <span class="text-ai-text-subtle italic">> Awaiting scan...</span>
             </div>
             <div id="resultsCard" class="p-6 ai-results dimmed" aria-live="polite">

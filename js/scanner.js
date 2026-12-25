@@ -1,6 +1,6 @@
 // Hardware scan, live telemetry, and workspace launch.
 
-import { getBenchmark, getMetrics } from './api.js';
+import { streamBenchmark, getMetrics } from './api.js';
 import { state } from './state.js';
 import { populateModelDropdowns } from './models.js';
 import { switchWorkspace, createNewWorkspace } from './chat.js';
@@ -33,46 +33,100 @@ export function initTelemetryLiveGraphChart() {
     });
 }
 
-export function initScanner() {
-    const scanBtn = document.getElementById('scanBtn');
-    if (scanBtn) {
-        scanBtn.addEventListener('click', async () => {
-            const logs = document.getElementById('terminalLogs');
-            if (logs) logs.innerHTML = '';
-            log("Initializing hardware telemetry...");
+const STEP_ICONS = { running: '…', done: '✓', failed: '✗', cancelled: '–' };
 
-            const result = await getBenchmark();
-            if (!result.ok) {
-                log("Error connecting to backend.", "text-red-400");
-                return;
+function setStepLine(line, status, message) {
+    line.dataset.status = status;
+    line.textContent = `${STEP_ICONS[status]} ${message}`;
+}
+
+// One line per step: it is added when the step starts and updated when it ends.
+function createStepList() {
+    const logs = document.getElementById('terminalLogs');
+    let current = null;
+    return {
+        update({ status, message }) {
+            if (status === 'running') {
+                current = document.createElement('div');
+                current.className = 'scan-step';
+                logs.appendChild(current);
             }
-
-            const data = result.data;
-            if (!data.safe) {
-                log("Hardware scan reported unsafe: " + (data.reason || "unknown reason"), "text-red-400");
-                return;
+            if (current) setStepLine(current, status, message);
+            logs.scrollTop = logs.scrollHeight;
+        },
+        // Marks the step that was still running when the scan stopped.
+        stop(status) {
+            if (current?.dataset.status === 'running') {
+                setStepLine(current, status, current.textContent.slice(2));
             }
+        },
+    };
+}
 
-            document.getElementById('resultsCard').classList.remove('dimmed');
-            document.getElementById('sysRamLabel').innerText = `${data.memory.available_ram_gb} GB / ${data.memory.total_ram_gb} GB`;
+function setScanning(isScanning) {
+    document.getElementById('scanBtn').classList.toggle('hidden', isScanning);
+    document.getElementById('cancelScanBtn').classList.toggle('hidden', !isScanning);
+}
 
-            if (data.memory.has_gpu) {
-                document.getElementById('vramContainer').classList.remove('hidden');
-                document.getElementById('liveVramContainer').classList.remove('hidden');
-                document.getElementById('vramLabel').innerText = `${data.memory.gpu_free_vram_gb} GB / ${data.memory.gpu_total_vram_gb} GB`;
-            }
+function setHeaderStatus(text) {
+    document.getElementById('headerStatus').innerText = `Status: ${text}`;
+}
 
-            const scoreContainer = document.getElementById('scoreContainer');
-            scoreContainer.classList.remove('hidden');
-            document.getElementById('scoreNumber').innerText = data.compatibility_score + "%";
-            setTimeout(() => {
-                const circle = document.getElementById('scoreCircle');
-                circle.style.strokeDashoffset = 100 - data.compatibility_score;
-            }, 100);
+function renderScanResult(data) {
+    document.getElementById('resultsCard').classList.remove('dimmed');
+    document.getElementById('sysRamLabel').innerText = `${data.memory.available_ram_gb} GB / ${data.memory.total_ram_gb} GB`;
 
-            populateModelDropdowns(data);
-        });
+    if (data.memory.has_gpu) {
+        document.getElementById('vramContainer').classList.remove('hidden');
+        document.getElementById('liveVramContainer').classList.remove('hidden');
+        document.getElementById('vramLabel').innerText = `${data.memory.gpu_free_vram_gb} GB / ${data.memory.gpu_total_vram_gb} GB`;
     }
+
+    const scoreContainer = document.getElementById('scoreContainer');
+    scoreContainer.classList.remove('hidden');
+    document.getElementById('scoreNumber').innerText = data.compatibility_score + "%";
+    setTimeout(() => {
+        const circle = document.getElementById('scoreCircle');
+        circle.style.strokeDashoffset = 100 - data.compatibility_score;
+    }, 100);
+
+    populateModelDropdowns(data);
+}
+
+async function runScan() {
+    if (state.scanAbortController) return;
+    const controller = new AbortController();
+    state.scanAbortController = controller;
+    document.getElementById('terminalLogs').innerHTML = '';
+    setScanning(true);
+    setHeaderStatus('Scanning');
+
+    const steps = createStepList();
+    const result = await streamBenchmark(controller.signal, (event) => steps.update(event));
+
+    state.scanAbortController = null;
+    setScanning(false);
+    if (result.ok) {
+        renderScanResult(result.data);
+        const { catalog, recommendation } = result.data;
+        const model = catalog.find(m => m.id === recommendation);
+        log("Scan complete.", "ai-accent");
+        log(`Recommended model: ${model ? model.name : recommendation}`, "ai-accent");
+        setHeaderStatus('Scan complete');
+    } else if (result.aborted) {
+        steps.stop('cancelled');
+        log("Scan cancelled.", "text-amber-500");
+        setHeaderStatus('Standby');
+    } else {
+        steps.stop('failed');
+        log(result.error, "text-red-400");
+        setHeaderStatus('Scan failed');
+    }
+}
+
+export function initScanner() {
+    document.getElementById('scanBtn')?.addEventListener('click', runScan);
+    document.getElementById('cancelScanBtn')?.addEventListener('click', () => state.scanAbortController?.abort());
 
     const loadChatBtn = document.getElementById('loadChatBtn');
     if (loadChatBtn) loadChatBtn.addEventListener('click', launchWorkspace);

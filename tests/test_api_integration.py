@@ -1,7 +1,9 @@
 """API integration tests for hardware, chat, model switching, and code execution."""
 
+import asyncio
 import json
 import os
+import threading
 from types import SimpleNamespace
 
 import ollama
@@ -81,6 +83,106 @@ class TestHardwareEndpoints:
         assert res.json() == expected
 
 
+    def test_hardware_checks_do_not_block_the_server(self, monkeypatch):
+        """Otherwise polling /api/metrics would hold up scan and chat streams."""
+        release = threading.Event()
+
+        def slow_check():
+            assert release.wait(5), "the event loop was blocked"
+            return {"total_ram_gb": 16.0, "has_gpu": False}
+
+        monkeypatch.setattr(adapt_app, "get_memory_stats", slow_check)
+
+        async def run():
+            checks = asyncio.gather(adapt_app.get_live_metrics(), adapt_app.benchmark_hardware())
+            await asyncio.sleep(0.05)
+            release.set()
+            return await checks
+
+        metrics, benchmark = asyncio.run(run())
+        assert metrics["total_ram_gb"] == 16.0
+        assert benchmark["safe"] is True
+
+
+class TestBenchmarkStream:
+    STEPS = ["system", "gpu", "score"]
+
+    @staticmethod
+    def use_cpu_only_hardware(monkeypatch):
+        monkeypatch.setattr(adapt_app.psutil, "virtual_memory", lambda: make_virtual_memory(16.0, 8.0))
+        monkeypatch.setattr(adapt_app, "GPUtil", SimpleNamespace(getGPUs=lambda: []))
+        monkeypatch.setattr(adapt_app, "get_apple_silicon_stats", lambda: None)
+        monkeypatch.setattr(
+            adapt_app.subprocess,
+            "run",
+            lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError("no nvidia-smi")),
+        )
+
+    def test_steps_arrive_in_order_and_end_with_the_result(self, client, monkeypatch):
+        self.use_cpu_only_hardware(monkeypatch)
+
+        res = client.get("/api/benchmark/stream")
+        assert res.status_code == 200
+        assert res.headers["content-type"].startswith("text/event-stream")
+        *progress, last = parse_sse_events(res.text)
+        assert [(e["type"], e["step"], e["status"]) for e in progress] == [
+            ("progress", step, status) for step in self.STEPS for status in ("running", "done")
+        ]
+        assert all(e["message"] for e in progress)
+        assert last["type"] == "result"
+        assert last["data"] == client.get("/api/benchmark").json()
+
+    def test_gpu_is_reported(self, client, monkeypatch):
+        self.use_cpu_only_hardware(monkeypatch)
+        monkeypatch.setattr(adapt_app, "GPUtil", SimpleNamespace(getGPUs=lambda: [make_gpu(8192.0, 7168.0, 1024.0)]))
+
+        events = parse_sse_events(client.get("/api/benchmark/stream").text)
+        assert events[3]["message"] == "8.0 GB VRAM"
+        assert events[-1]["data"]["memory"]["has_gpu"] is True
+        assert events[-1]["data"]["recommendation"] == "qwen3:8b"
+
+    def test_failed_step_ends_the_stream_with_an_error(self, client, monkeypatch):
+        self.use_cpu_only_hardware(monkeypatch)
+
+        def broken(stats):
+            raise RuntimeError("secret driver detail")
+
+        monkeypatch.setattr(adapt_app, "detect_gpu_stats", broken)
+        res = client.get("/api/benchmark/stream")
+        assert res.status_code == 200
+        events = parse_sse_events(res.text)
+        assert events[-1] == {"type": "error", "step": "gpu", "message": "Hardware scan failed."}
+        assert [e["type"] for e in events].count("error") == 1
+        assert not any(e["type"] == "result" for e in events)
+        assert "secret driver detail" not in res.text
+
+    def test_progress_is_sent_while_a_step_is_still_running(self, monkeypatch):
+        self.use_cpu_only_hardware(monkeypatch)
+        release = threading.Event()
+
+        def slow_gpu_check(stats):
+            assert release.wait(5), "the event loop was blocked"
+            return stats
+
+        monkeypatch.setattr(adapt_app, "detect_gpu_stats", slow_gpu_check)
+
+        async def scan():
+            chunks = (await adapt_app.benchmark_hardware_stream()).body_iterator
+            await anext(chunks)
+            # One chunk, so a browser cannot show the first without the second.
+            before = parse_sse_events(await anext(chunks))
+            following = asyncio.create_task(anext(chunks))
+            await asyncio.sleep(0.05)
+            still_running = not following.done()
+            release.set()  # only reachable if the check did not block the loop
+            return before, still_running, parse_sse_events(await following)[0]
+
+        before, still_running, following = asyncio.run(scan())
+        assert [(e["step"], e["status"]) for e in before] == [("system", "done"), ("gpu", "running")]
+        assert still_running
+        assert (following["step"], following["status"]) == ("gpu", "done")
+
+
 class TestChatEndpoints:
     def test_chat_streaming_and_model_switching(self, client, monkeypatch):
         seen_calls = []
@@ -139,6 +241,61 @@ class TestChatEndpoints:
         assert pulled == ["phi3:mini"]
         assert any("Downloading `phi3:mini`" in e["content"] for e in events)
         assert events[-1]["content"] == "ready"
+
+    def test_chat_reports_overall_download_progress(self, client, monkeypatch):
+        def fake_show(model_name):
+            raise ollama.ResponseError("model not found")
+
+        def fake_pull(model_name, stream=True):
+            yield {"status": "pulling manifest"}
+            yield {"status": "pulling a", "digest": "a", "total": 900}
+            yield {"status": "pulling a", "digest": "a", "total": 900, "completed": 450}
+            yield {"status": "pulling a", "digest": "a", "total": 900, "completed": 451}
+            yield {"status": "pulling a", "digest": "a", "total": 900, "completed": 900}
+            # A small later layer must not move the bar backwards.
+            yield {"status": "pulling b", "digest": "b", "total": 100, "completed": 0}
+            yield {"status": "pulling b", "digest": "b", "total": 100, "completed": 100}
+            yield {"status": "success"}
+
+        monkeypatch.setattr(adapt_app.ollama, "show", fake_show)
+        monkeypatch.setattr(adapt_app.ollama, "pull", fake_pull)
+        monkeypatch.setattr(adapt_app.ollama, "chat", lambda **kwargs: iter([{"message": {"content": "ready"}}]))
+
+        res = client.post(
+            "/api/chat",
+            json={"model": "phi3:mini", "messages": [{"role": "user", "content": "test"}]},
+        )
+        events = parse_sse_events(res.text)
+        downloads = [e["download"] for e in events if "download" in e]
+        assert [d["percent"] for d in downloads] == [0, 50, 100]
+        assert events[-1] == {"content": "ready"}
+
+    def test_server_responds_during_a_download(self, monkeypatch):
+        release = threading.Event()
+
+        def fake_show(model_name):
+            raise ollama.ResponseError("model not found")
+
+        def slow_pull(model_name, stream=True):
+            assert release.wait(5), "the event loop was blocked"
+            yield {"status": "success"}
+
+        monkeypatch.setattr(adapt_app.ollama, "show", fake_show)
+        monkeypatch.setattr(adapt_app.ollama, "pull", slow_pull)
+        monkeypatch.setattr(adapt_app.ollama, "chat", lambda **kwargs: iter([{"message": {"content": "ready"}}]))
+        payload = adapt_app.ChatPayload(model="phi3:mini", messages=[{"role": "user", "content": "hi"}])
+
+        async def chat():
+            events = (await adapt_app.chat_stream(payload)).body_iterator
+            await anext(events)  # the "Downloading" message
+            await anext(events)  # 0%
+            rest = asyncio.create_task(anext(events))
+            await asyncio.sleep(0.05)
+            release.set()  # only reachable if the download did not block the loop
+            await rest
+            return [event async for event in events]
+
+        assert parse_sse_events("".join(asyncio.run(chat())))[-1] == {"content": "ready"}
 
     def test_chat_pull_failure_yields_warning(self, client, monkeypatch):
         monkeypatch.setattr(
