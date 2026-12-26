@@ -9,6 +9,7 @@ export const state = {
     chatSessions: [],
     currentSessionId: null,
     abortController: null,
+    scanAbortController: null,
     telemetryInterval: null,
     pendingAttachmentText: null,
     pendingAttachmentImageBase64: null,

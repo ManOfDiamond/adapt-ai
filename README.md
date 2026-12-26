@@ -200,6 +200,7 @@ the full model catalog (reproducible on Windows, macOS or Linux with
 |--------------------|--------|---------------------------------------------------------|
 | `/api/metrics`     | GET    | Live RAM/VRAM usage                                     |
 | `/api/benchmark`   | GET    | Hardware compatibility score + model recommendation     |
+| `/api/benchmark/stream` | GET | Same scan, with step-by-step progress over SSE       |
 | `/api/chat`        | POST   | Streaming chat completion via Ollama (SSE)              |
 | `/api/execute`     | POST   | Runs submitted Python code and returns captured output  |
 

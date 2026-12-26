@@ -43,8 +43,9 @@ flowchart TD
 Static files, no build step or framework. `js/app.js` is organized around
 three UI phases:
 
-1. **Scan:** `scanBtn` calls `/api/benchmark`, renders the compatibility
-   score and recommended model.
+1. **Scan:** `scanBtn` streams `/api/benchmark/stream`, shows each step as it
+   runs, then renders the compatibility score and recommended model. The scan
+   can be cancelled with an `AbortController`, like a chat response.
 2. **Workspace launch:** `loadChatBtn` reveals the chat UI and starts a
    `setInterval` poll of `/api/metrics` to drive the live RAM/VRAM chart.
 3. **Chat:** the chat form streams from `/api/chat` via Server-Sent Events
@@ -66,7 +67,9 @@ Single-file FastAPI app, organized into three concerns:
 - **Hardware profiling:** `get_memory_stats` (RAM via `psutil`, VRAM via
   `GPUtil` with an `nvidia-smi` fallback on Linux), `calculate_compatibility_score`,
   and `recommend_model_for_vram`, exposed via `/api/benchmark` and
-  `/api/metrics`.
+  `/api/metrics`. `/api/benchmark/stream` runs the same scan and sends
+  `progress` events, then one `result` or `error` event, via Server-Sent
+  Events. Its checks run in a thread so events are sent as they happen.
 - **AI functionality:** `/api/chat` streams from Ollama via Server-Sent
   Events, with `compress_context_safeguard` trimming conversation history
   once it grows past a token estimate, to avoid overflowing the model's

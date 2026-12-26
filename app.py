@@ -4,6 +4,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.concurrency import iterate_in_threadpool
 from pydantic import BaseModel
 import ollama
 import psutil
@@ -276,9 +277,10 @@ async def launch_app_side_effects() -> None:
 
 atexit.register(stop_ollama_if_started)
 
-def get_memory_stats():
+def get_ram_stats():
+    """Return RAM stats, with the GPU fields zeroed until detect_gpu_stats runs."""
     vm = psutil.virtual_memory()
-    stats = {
+    return {
         "total_ram_gb": round(vm.total / (1024 ** 3), 2),
         "available_ram_gb": round(vm.available / (1024 ** 3), 2),
         "used_ram_gb": round((vm.total - vm.available) / (1024 ** 3), 2),
@@ -288,6 +290,9 @@ def get_memory_stats():
         "has_gpu": False
     }
 
+
+def detect_gpu_stats(stats):
+    """Fill in the GPU fields of `stats` when a supported GPU is found."""
     # 1. Apple Silicon unified memory
     apple_stats = get_apple_silicon_stats()
     if apple_stats:
@@ -324,6 +329,11 @@ def get_memory_stats():
     except Exception as e:
         stats["has_gpu"] = False
     return stats
+
+
+def get_memory_stats():
+    return detect_gpu_stats(get_ram_stats())
+
 
 def calculate_compatibility_score(stats):
     score = 0
@@ -391,29 +401,88 @@ def recommend_model_for_vram(vram_gb: float) -> str:
             return band["model_id"]
     return DEFAULT_MODEL_ID
 
+def build_benchmark_result(mem_stats):
+    """Score the hardware and pick a model. Shared by both benchmark endpoints."""
+    primary_vram = mem_stats["gpu_total_vram_gb"] if mem_stats["has_gpu"] else (mem_stats["total_ram_gb"] * 0.5)
+    return {
+        "safe": True,
+        "compatibility_score": calculate_compatibility_score(mem_stats),
+        "memory": mem_stats,
+        "recommendation": recommend_model_for_vram(primary_vram),
+        "catalog": AVAILABLE_MODELS
+    }
+
+
 @app.get("/api/benchmark")
 async def benchmark_hardware():
     try:
-        mem_stats = get_memory_stats()
-        
-        primary_vram = mem_stats["gpu_total_vram_gb"] if mem_stats["has_gpu"] else (mem_stats["total_ram_gb"] * 0.5)
-        compatibility_score = calculate_compatibility_score(mem_stats)
-
-        recommended_model = recommend_model_for_vram(primary_vram)
-
-        return {
-            "safe": True,
-            "compatibility_score": compatibility_score,
-            "memory": mem_stats,
-            "recommendation": recommended_model,
-            "catalog": AVAILABLE_MODELS
-        }
+        return build_benchmark_result(await asyncio.to_thread(get_memory_stats))
     except Exception as e:
         return {"safe": False, "reason": "Ollama not running."}
 
+
+def sse_event(payload: dict) -> str:
+    return f"data: {json.dumps(payload)}\n\n"
+
+
+def describe_ram(stats) -> str:
+    return f"{os.cpu_count() or 'Unknown'} CPU threads, {stats['total_ram_gb']} GB RAM"
+
+
+def describe_gpu(stats) -> str:
+    if stats["has_gpu"]:
+        return f"{stats['gpu_total_vram_gb']} GB VRAM"
+    return "No supported GPU found"
+
+
+@app.get("/api/benchmark/stream")
+async def benchmark_hardware_stream():
+    """Same scan as /api/benchmark, sent as SSE events while it runs.
+
+    Each step sends a "progress" event with status "running", then "done".
+    The stream ends with one "result" event (the /api/benchmark body) or one
+    "error" event.
+    """
+    async def event_generator():
+        def progress(status: str, message: str) -> str:
+            return sse_event({"type": "progress", "step": step, "status": status, "message": message})
+
+        # The checks can block (nvidia-smi runs as a subprocess), so they run in
+        # a thread. Otherwise the events would all arrive at the end.
+        step = "system"
+        try:
+            yield progress("running", "Reading CPU and memory info")
+            stats = await asyncio.to_thread(get_ram_stats)
+            finished = progress("done", describe_ram(stats))
+
+            # Sent together: browsers can hold back the second of two chunks
+            # that arrive back to back, hiding the step that is now running.
+            step = "gpu"
+            yield finished + progress("running", "Checking GPU and VRAM")
+            stats = await asyncio.to_thread(detect_gpu_stats, stats)
+            finished = progress("done", describe_gpu(stats))
+
+            step = "score"
+            yield finished + progress("running", "Scoring compatibility")
+            result = await asyncio.to_thread(build_benchmark_result, stats)
+            finished = progress("done", f"Compatibility score: {result['compatibility_score']}%")
+        except Exception as e:
+            print(f"[Backend Error] Hardware scan failed at step '{step}': {e}")
+            yield sse_event({"type": "error", "step": step, "message": "Hardware scan failed."})
+            return
+
+        yield finished + sse_event({"type": "result", "data": result})
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store"},
+    )
+
 @app.get("/api/metrics")
 async def get_live_metrics():
-    return get_memory_stats()
+    # In a thread: the page polls this, and it must not hold up open streams.
+    return await asyncio.to_thread(get_memory_stats)
 
 def truncate_execution_output(text: str, max_bytes: int = MAX_EXEC_OUTPUT_BYTES) -> str:
     """Truncate captured subprocess output to max_bytes UTF-8 with a clear marker."""
@@ -477,6 +546,27 @@ def compress_context_safeguard(messages: list) -> list:
         return [system_prompt, {"role": "user", "content": "[Context compressed.]"}, *recent_conversation]
     return messages
 
+class DownloadProgress:
+    """Turns Ollama's per-layer pull updates into one overall percentage."""
+
+    def __init__(self) -> None:
+        self._layers: dict = {}
+        self.percent = 0
+
+    def update(self, progress) -> bool:
+        """Record one update; return True when the percentage went up."""
+        total = progress.get("total")
+        if not total:
+            return False
+        self._layers[progress.get("digest")] = (progress.get("completed") or 0, total)
+        done = sum(completed for completed, _ in self._layers.values())
+        percent = int(done / sum(size for _, size in self._layers.values()) * 100)
+        if percent <= self.percent:
+            return False
+        self.percent = percent
+        return True
+
+
 def model_supports_thinking(model: str) -> bool:
     try:
         capabilities = ollama.show(model).get("capabilities") or []
@@ -501,11 +591,16 @@ async def chat_stream(payload: ChatPayload):
             print(f"\n[Adapt AI] Model '{payload.model}' not found locally. Initiating background pull...")
             
             newline = "\n"
-            msg = f"*(Downloading `{payload.model}` in VS Code terminal. Please wait...)*{newline}{newline}"
+            msg = f"*(Downloading `{payload.model}`. This is only needed once.)*{newline}{newline}"
             yield f"data: {json.dumps({'content': msg})}\n\n"
             
             try:
-                for progress in ollama.pull(payload.model, stream=True):
+                download = DownloadProgress()
+                yield sse_event({"content": "", "download": {"percent": 0}})
+                # In a thread, so the server keeps responding during the download.
+                async for progress in iterate_in_threadpool(ollama.pull(payload.model, stream=True)):
+                    if download.update(progress):
+                        yield sse_event({"content": "", "download": {"percent": download.percent}})
                     status = progress.get('status', '')
                     completed = progress.get('completed')
                     total = progress.get('total')
@@ -516,6 +611,8 @@ async def chat_stream(payload: ChatPayload):
                     else:
                         print(f"\rDownloading: {status}", end="", flush=True)
                 print(f"\n[Adapt AI] Model '{payload.model}' successfully downloaded!\n")
+                if download.percent < 100:
+                    yield sse_event({"content": "", "download": {"percent": 100}})
             except Exception as e:
                 print(f"\n[Adapt AI] Warning: Pull interrupted: {e}")
                 yield f"data: {json.dumps({'content': '⚠️ Model download failed. Check VS Code terminal.'})}\n\n"

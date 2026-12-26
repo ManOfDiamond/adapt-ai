@@ -10,6 +10,7 @@ FastAPI backend (app.py)
     |
     +-- /api/metrics    --> psutil / GPUtil / nvidia-smi
     +-- /api/benchmark  --> psutil / GPUtil / nvidia-smi
+    +-- /api/benchmark/stream --> same scan, progress over SSE
     +-- /api/execute    --> subprocess (python -I), 5s timeout
     +-- /api/chat       --> ollama Python client
                                 |

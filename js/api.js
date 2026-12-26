@@ -22,8 +22,51 @@ async function getJson(path, fallback) {
     }
 }
 
-export function getBenchmark() {
-    return getJson('/benchmark', 'Error connecting to backend.');
+// Reads a Server-Sent Events response, invoking onEvent(json) for each event.
+async function readEventStream(response, onEvent) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+
+        for (const line of lines) {
+            if (!line.startsWith('data: ')) continue;
+            let event;
+            try {
+                event = JSON.parse(line.slice(6));
+            } catch (e) {
+                continue; // Skip partial/malformed chunk buffers.
+            }
+            onEvent(event);
+        }
+    }
+}
+
+// Runs the hardware scan, invoking onProgress(event) as each step starts and
+// ends. Returns { ok, data?, aborted?, error? }.
+export async function streamBenchmark(signal, onProgress) {
+    const fallback = 'Error connecting to backend.';
+    try {
+        const response = await fetch(`${API_BASE}/benchmark/stream`, { signal });
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+
+        let outcome = { ok: false, error: 'The scan ended before it finished.' };
+        await readEventStream(response, (event) => {
+            if (event.type === 'progress') onProgress(event);
+            else if (event.type === 'result') outcome = { ok: true, data: event.data };
+            else if (event.type === 'error') outcome = { ok: false, error: event.message };
+        });
+        return outcome;
+    } catch (err) {
+        return normalizeError(err, fallback);
+    }
 }
 
 export function getMetrics() {
@@ -45,7 +88,8 @@ export async function executePython(code) {
     }
 }
 
-// Streams the SSE chat response, invoking onChunk(content) for each token.
+// Streams the SSE chat response, invoking onChunk(content, download) for each
+// token. `download` is only set while a missing model is being downloaded.
 // Returns { ok, aborted?, error? } so callers never handle raw fetch errors.
 export async function streamChat(payload, signal, onChunk) {
     try {
@@ -57,28 +101,7 @@ export async function streamChat(payload, signal, onChunk) {
         });
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
 
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        while (true) {
-            const { value, done } = await reader.read();
-            if (done) break;
-
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop();
-
-            for (const line of lines) {
-                if (!line.startsWith('data: ')) continue;
-                try {
-                    const jsonData = JSON.parse(line.slice(6));
-                    onChunk(jsonData.content || '');
-                } catch (e) {
-                    // Skip partial/malformed chunk buffers.
-                }
-            }
-        }
+        await readEventStream(response, (event) => onChunk(event.content || '', event.download));
         return { ok: true };
     } catch (err) {
         return normalizeError(err, 'Connection error.');
