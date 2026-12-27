@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Check that every model tag in Adapt AI's catalog still resolves on Ollama.
 
-Reads AVAILABLE_MODELS and VRAM_RECOMMENDATION_BANDS straight out of app.py
-(parsed with `ast`, so none of the app's dependencies need to be installed)
-and asks the Ollama registry for each tag's manifest. A tag that Ollama has
-renamed or retired returns 404 here long before a user's `ollama pull` fails.
+Reads AVAILABLE_MODELS and VRAM_RECOMMENDATION_BANDS straight out of
+backend/models.py (parsed with `ast`, so none of the app's dependencies need
+to be installed) and asks the Ollama registry for each tag's manifest. A tag
+that Ollama has renamed or retired returns 404 here long before a user's
+`ollama pull` fails.
 
 It also sanity-checks the bands: every band must point at a catalog model,
 the bands must be contiguous, and a band's model must fit in the band's
@@ -28,13 +29,13 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-APP_PY = Path(__file__).resolve().parent.parent / "app.py"
+CATALOG_PY = Path(__file__).resolve().parent.parent / "backend" / "models.py"
 REGISTRY = "https://registry.ollama.ai/v2/library/{name}/manifests/{tag}"
 ACCEPT = "application/vnd.docker.distribution.manifest.v2+json"
 
 
 def load_catalog(path: Path):
-    """Return (models, bands) as plain Python data from app.py."""
+    """Return (models, bands) as plain Python data from the catalog module."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     found = {}
     for node in tree.body:
@@ -101,7 +102,7 @@ def check_bands(models, bands):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--sizes", action="store_true", help="print each tag's download size")
-    parser.add_argument("--app", type=Path, default=APP_PY, help="path to app.py")
+    parser.add_argument("--app", type=Path, default=CATALOG_PY, help="path to the file that defines the catalog")
     args = parser.parse_args()
 
     models, bands = load_catalog(args.app)
