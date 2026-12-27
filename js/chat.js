@@ -296,7 +296,10 @@ export async function generateResponse(activeSession) {
         activeSession.messages.push({ role: "assistant", content: aiBubble.innerText });
         saveSessions();
     } else {
-        aiBubble.innerHTML += "<div class='text-red-400 mt-2'>[Connection Error] Ensure backend is running.</div>";
+        const errorLine = document.createElement('div');
+        errorLine.className = 'text-red-400 mt-2';
+        errorLine.textContent = result.status ? `[Error] ${result.error}` : '[Connection Error] Ensure backend is running.';
+        aiBubble.appendChild(errorLine);
     }
 
     document.getElementById('chatInput').disabled = false;

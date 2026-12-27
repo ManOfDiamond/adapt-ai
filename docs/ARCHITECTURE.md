@@ -11,7 +11,7 @@ own hardware stats.
 ```mermaid
 flowchart TD
     A["Browser<br/>index.html + css + js/app.js"]
-    B["FastAPI backend (app.py)"]
+    B["FastAPI backend (app.py + backend/)"]
     B1["/api/metrics"]
     B2["/api/benchmark"]
     B3["/api/execute"]
@@ -52,25 +52,52 @@ three UI phases:
    and renders tokens as they arrive; a code-sandbox button in chat messages
    posts to `/api/execute` and displays the captured output.
 
-### Backend (`app.py`)
+### Backend (`app.py` and `backend/`)
 
-Single-file FastAPI app, organized into three concerns:
+`app.py` is a slim entrypoint: it creates the FastAPI app, starts and stops
+Ollama with it, sets up CORS, serves the frontend, registers the error handlers
+and includes each module's router. The code behind the endpoints is in
+`backend/`:
 
-- **Ollama process management:** `is_ollama_running`,
+| Module | Responsibility | Endpoints |
+|---|---|---|
+| `scanner.py` | RAM/GPU detection, compatibility score | `/api/benchmark`, `/api/benchmark/stream`, `/api/metrics` |
+| `models.py` | Model catalog, VRAM bands, recommendation, download progress, Ollama process | none |
+| `chat.py` | Context trimming, model download, token streaming | `/api/chat` |
+| `executor.py` | Runs submitted Python in a subprocess | `/api/execute` |
+| `errors.py` | JSON error body and exception handlers | none |
+| `sse.py` | Server-Sent Events formatting | none |
+
+Imports go one way, so there are no cycles: `app.py` imports the modules;
+`scanner.py` and `chat.py` import `models.py`, `sse.py` and `errors.py`;
+`executor.py` imports only `errors.py`. Nothing in `backend/` imports `app.py`.
+
+Shared state is small and stays next to the functions that change it:
+`models.py` holds the Ollama process handle, and `app.py` remembers whether the
+browser was opened. Call their functions rather than importing the variables,
+because an imported copy goes stale. The app doesn't track loaded models;
+Ollama does.
+
+`app.py` also re-exports a few names (such as `get_memory_stats` and
+`AVAILABLE_MODELS`) for `scripts/benchmark_models.py` and the tests.
+
+What the modules do:
+
+- **Ollama process management (`models.py`):** `is_ollama_running`,
   `start_ollama_if_needed`, `stop_ollama_if_started`,
   `stop_external_ollama_processes`. The backend launches Ollama itself as a
-  subprocess on startup if it isn't already running, and shuts it down on
-  exit (`atexit`). `get_preferred_cuda_visible_devices` selects the strongest
+  subprocess on startup, replacing any Ollama that is already running, and
+  shuts it down on exit. `get_preferred_cuda_visible_devices` selects the strongest
   detected NVIDIA GPU and passes it to Ollama via `CUDA_VISIBLE_DEVICES`, so
   inference runs on that GPU rather than defaulting to CPU or the wrong card
   on multi-GPU machines.
-- **Hardware profiling:** `get_memory_stats` (RAM via `psutil`, VRAM via
+- **Hardware profiling (`scanner.py`):** `get_memory_stats` (RAM via `psutil`, VRAM via
   `GPUtil` with an `nvidia-smi` fallback on Linux), `calculate_compatibility_score`,
-  and `recommend_model_for_vram`, exposed via `/api/benchmark` and
+  and `recommend_model_for_vram` (from `models.py`), exposed via `/api/benchmark` and
   `/api/metrics`. `/api/benchmark/stream` runs the same scan and sends
   `progress` events, then one `result` or `error` event, via Server-Sent
   Events. Its checks run in a thread so events are sent as they happen.
-- **AI functionality:** `/api/chat` streams from Ollama via Server-Sent
+- **AI functionality (`chat.py`, `executor.py`):** `/api/chat` streams from Ollama via Server-Sent
   Events, with `compress_context_safeguard` trimming conversation history
   once it grows past a token estimate, to avoid overflowing the model's
   context window on long sessions. `/api/execute` runs user-submitted Python
@@ -78,13 +105,44 @@ Single-file FastAPI app, organized into three concerns:
   blocklist on a few dangerous builtins (see README's Known Limitations for
   the exact scope of this protection).
 
+### Errors
+
+Every HTTP error has the same JSON body, defined in `backend/errors.py`:
+
+```json
+{"error": "Ollama is not running at 127.0.0.1:11434.", "detail": null}
+```
+
+`error` is a message that can be shown to the user. `detail` holds extra
+information, such as the invalid fields, or `null`.
+
+| Status | When |
+|---|---|
+| 400 | Invalid JSON, a missing or mistyped field, a malformed chat message, or a blank model |
+| 404, 405 | Unknown path, or wrong method |
+| 500 | The scan or metrics failed, the Python runner could not start, or an unexpected error. The cause is only logged on the server. |
+| 503 | `/api/chat` could not reach Ollama |
+
+Three cases are deliberately not HTTP errors:
+
+- **A model that isn't downloaded yet.** `/api/chat` downloads it and streams
+  the progress.
+- **Submitted code that fails or times out.** `/api/execute` answers 200 with
+  `{"success": false, "output": ...}`, because the request itself worked.
+- **A failure after a stream has started.** The 200 status is already sent, so
+  the stream sends an event with the same `error` and `detail` fields, next to
+  the stream's usual ones.
+
+In the frontend, `js/api.js` reads `error` from any failed response.
+
 ## Data flow: a chat message, end to end
 
 1. User types a message and submits the chat form.
 2. `js/app.js` POSTs the full message history to `/api/chat`.
 3. `compress_context_safeguard` trims the history if it's grown too long.
 4. The backend checks whether the selected model is already pulled
-   (`ollama.show`); if not, it streams pull progress back to the frontend
+   (`ollama.show`). If Ollama can't be reached, it answers 503. If the model
+   is missing, it streams pull progress back to the frontend
    while downloading.
 5. `ollama.chat(..., stream=True)` streams tokens from the local Ollama
    process back through the FastAPI endpoint as Server-Sent Events.
@@ -97,9 +155,10 @@ own model library.
 
 ## Key design decisions
 
-- **Single backend file.** Given the project's scope (four routes, no
-  database, no auth), splitting `app.py` into multiple modules would add
-  indirection without a real benefit at this size.
+- **A small `backend/` package, one module per concern.** The backend began as
+  a single `app.py` and was split once scanning, model management, chat and
+  code execution had grown into separate areas. `app.py` remains the
+  entrypoint, so `python app.py` works as before.
 - **SSE over WebSockets for chat streaming.** Chat is one-directional
   (server → client, token by token) once the request is sent, so SSE is
   simpler than a full WebSocket connection and needs no extra client-side

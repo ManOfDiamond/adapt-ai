@@ -6,7 +6,7 @@ Browser
     |
     | fetch() over HTTP, same-origin
     v
-FastAPI backend (app.py)
+FastAPI backend (app.py + backend/)
     |
     +-- /api/metrics    --> psutil / GPUtil / nvidia-smi
     +-- /api/benchmark  --> psutil / GPUtil / nvidia-smi

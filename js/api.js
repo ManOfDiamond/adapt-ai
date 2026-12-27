@@ -8,13 +8,23 @@ function normalizeError(err, fallback) {
     if (err && err.name === 'AbortError') {
         return { ok: false, aborted: true, error: 'Request aborted.' };
     }
-    return { ok: false, error: (err && err.message) || fallback };
+    return { ok: false, error: (err && err.message) || fallback, status: err && err.status };
+}
+
+// Backend errors are JSON: { error, detail }. `status` marks that the backend
+// did answer, unlike a dropped connection.
+async function throwIfNotOk(res) {
+    if (res.ok) return;
+    const body = await res.json().catch(() => null);
+    const err = new Error((body && body.error) || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
 }
 
 async function getJson(path, fallback) {
     try {
         const res = await fetch(API_BASE + path);
-        if (!res.ok) throw new Error(`Request failed (${res.status})`);
+        await throwIfNotOk(res);
         const data = await res.json();
         return { ok: true, data };
     } catch (err) {
@@ -55,7 +65,7 @@ export async function streamBenchmark(signal, onProgress) {
     const fallback = 'Error connecting to backend.';
     try {
         const response = await fetch(`${API_BASE}/benchmark/stream`, { signal });
-        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        await throwIfNotOk(response);
 
         let outcome = { ok: false, error: 'The scan ended before it finished.' };
         await readEventStream(response, (event) => {
@@ -80,7 +90,7 @@ export async function executePython(code) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ code }),
         });
-        if (!res.ok) throw new Error(`Request failed (${res.status})`);
+        await throwIfNotOk(res);
         const data = await res.json();
         return { ok: true, data };
     } catch (err) {
@@ -99,7 +109,7 @@ export async function streamChat(payload, signal, onChunk) {
             body: JSON.stringify(payload),
             signal,
         });
-        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        await throwIfNotOk(response);
 
         await readEventStream(response, (event) => onChunk(event.content || '', event.download));
         return { ok: true };

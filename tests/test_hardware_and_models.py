@@ -1,20 +1,20 @@
 """Unit tests for hardware scanning, compatibility scoring, and model selection."""
 
 import subprocess
-from types import SimpleNamespace
 
+import psutil
 import pytest
 
 import app as adapt_app
-from tests.conftest import make_gpu, make_virtual_memory
+from tests.conftest import make_gpu, make_virtual_memory, patch_gputil
 
 
 class TestGetMemoryStats:
     def test_low_ram_cpu_only(self, monkeypatch):
-        monkeypatch.setattr(adapt_app.psutil, "virtual_memory", lambda: make_virtual_memory(4.0, 1.5))
-        monkeypatch.setattr(adapt_app, "GPUtil", SimpleNamespace(getGPUs=lambda: []))
+        monkeypatch.setattr(psutil, "virtual_memory", lambda: make_virtual_memory(4.0, 1.5))
+        patch_gputil(monkeypatch, [])
         monkeypatch.setattr(
-            adapt_app.subprocess,
+            subprocess,
             "run",
             lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError("nvidia-smi missing")),
         )
@@ -28,12 +28,8 @@ class TestGetMemoryStats:
         assert stats["gpu_total_vram_gb"] == 0.0
 
     def test_gpu_equipped_via_gputil(self, monkeypatch):
-        monkeypatch.setattr(adapt_app.psutil, "virtual_memory", lambda: make_virtual_memory(16.0, 10.0))
-        monkeypatch.setattr(
-            adapt_app,
-            "GPUtil",
-            SimpleNamespace(getGPUs=lambda: [make_gpu(8192.0, 6144.0, 2048.0)]),
-        )
+        monkeypatch.setattr(psutil, "virtual_memory", lambda: make_virtual_memory(16.0, 10.0))
+        patch_gputil(monkeypatch, [make_gpu(8192.0, 6144.0, 2048.0)])
 
         stats = adapt_app.get_memory_stats()
 
@@ -43,10 +39,10 @@ class TestGetMemoryStats:
         assert stats["gpu_used_vram_gb"] == 2.0
 
     def test_gpu_fallback_via_nvidia_smi(self, monkeypatch):
-        monkeypatch.setattr(adapt_app.psutil, "virtual_memory", lambda: make_virtual_memory(32.0, 20.0))
-        monkeypatch.setattr(adapt_app, "GPUtil", None)
+        monkeypatch.setattr(psutil, "virtual_memory", lambda: make_virtual_memory(32.0, 20.0))
+        patch_gputil(monkeypatch, None)
         monkeypatch.setattr(
-            adapt_app.subprocess,
+            subprocess,
             "run",
             lambda *args, **kwargs: subprocess.CompletedProcess(
                 args=args,
