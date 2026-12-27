@@ -14,7 +14,7 @@
 # Note: this will `ollama pull` any model not already present, which can be
 # a multi-GB download for the larger models (gemma3:27b is ~17GB). Pass
 # specific model tags as arguments if you don't want to pull everything.
-# The default list mirrors AVAILABLE_MODELS in app.py; models that don't fit
+# The default list mirrors AVAILABLE_MODELS in backend/models.py; models that don't fit
 # an 8 GB GPU are commented out.
 
 set -euo pipefail

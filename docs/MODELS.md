@@ -6,7 +6,7 @@ model's own source the first time you use it. The license for each model you
 choose to pull is between you and its publisher.
 
 **Catalog last reviewed: December 2026.** The catalog (`AVAILABLE_MODELS`)
-and the VRAM bands (`VRAM_RECOMMENDATION_BANDS`) live in `app.py`. See
+and the VRAM bands (`VRAM_RECOMMENDATION_BANDS`) live in `backend/models.py`. See
 [Keeping the catalog current](#keeping-the-catalog-current) below.
 
 ## Model licenses
@@ -111,7 +111,7 @@ script, [`docs/benchmark_models.sh`](benchmark_models.sh), is kept for
 backward compatibility on Linux/macOS, but it doesn't record peak RAM/VRAM
 or JSON. The Python script uses only the standard library and the
 project's existing dependencies, and reuses the app's own RAM/VRAM reader
-(`get_memory_stats` in `app.py`), so the numbers match what the scan sees.
+(`get_memory_stats` in `backend/scanner.py`), so the numbers match what the scan sees.
 
 ```bash
 python scripts/benchmark_models.py                       # catalog models that fit this machine
@@ -169,9 +169,9 @@ renamed or retired. To keep recommendations from going stale:
    are contiguous, and that each band's model fits its lower bound. It needs
    only the Python standard library (no Ollama install), and
    `.github/workflows/check-model-tags.yml` runs it weekly and on any change
-   to `app.py`.
+   to `backend/models.py`.
 2. **Periodic review (manual):** when a new model family lands on Ollama (or
    at least every few months), re-evaluate each band against same-size-class
    models, update `AVAILABLE_MODELS` / `VRAM_RECOMMENDATION_BANDS`, and update
    the tables and reasoning on this page plus the "last reviewed" date here
-   and in `app.py`.
+   and in `backend/models.py`.

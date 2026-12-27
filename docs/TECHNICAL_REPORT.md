@@ -6,7 +6,7 @@ Adapt AI does not ship a fixed model — it recommends one of several Ollama
 models based on the host machine's detected RAM/VRAM (see
 [MODELS.md](MODELS.md) for the full catalog). All inference runs through the
 [Ollama](https://ollama.com) runtime, which the backend launches and manages
-directly (`start_ollama_if_needed` in `app.py`).
+directly (`start_ollama_if_needed` in `backend/models.py`).
 
 Ollama serves models in **GGUF** format, running on `llama.cpp` under the
 hood, with automatic GPU offload when a supported NVIDIA GPU is detected
@@ -113,7 +113,7 @@ against a held-out dataset) doesn't directly apply to the project itself.
 The parts of the system that are meaningfully evaluable are:
 
 - **Hardware compatibility scoring** — `calculate_compatibility_score` in
-  `app.py` is a deterministic, rule-based function (RAM/VRAM thresholds
+  `backend/scanner.py` is a deterministic, rule-based function (RAM/VRAM thresholds
   mapped to a 0–100 score), not a learned model, so it can be checked for
   correctness directly rather than benchmarked statistically. Given known
   RAM/VRAM inputs, the score is fully reproducible.

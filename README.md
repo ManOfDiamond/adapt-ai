@@ -41,7 +41,7 @@ All AI inference in Adapt AI runs locally through [Ollama](https://ollama.com),
 which the backend manages directly on the user's machine:
 
 - The FastAPI backend launches Ollama as a local subprocess automatically if
-  it isn't already running (`start_ollama_if_needed` in `app.py`), and shuts
+  it isn't already running (`start_ollama_if_needed` in `backend/models.py`), and shuts
   it down when the app exits.
 - On NVIDIA hardware, the app selects the strongest detected GPU and passes
   it to Ollama via `CUDA_VISIBLE_DEVICES`, so inference runs on-device on your
@@ -228,7 +228,7 @@ the full model catalog (reproducible on Windows, macOS or Linux with
 
 ## Keeping the model list current
 
-The model catalog and VRAM bands in `app.py` are a hand-picked snapshot
+The model catalog and VRAM bands in `backend/models.py` are a hand-picked snapshot
 (last reviewed December 2026) and **should be re-reviewed periodically as new
 Ollama releases land**, so the app doesn't keep recommending an older,
 weaker model for a hardware tier. To catch tags that Ollama renames or

@@ -127,7 +127,7 @@ This project participates in **Winter of Code** by **OSDC**. A few extra rules a
 ## Changing or reviewing the model catalog
 
 The catalog (`AVAILABLE_MODELS`) and VRAM bands (`VRAM_RECOMMENDATION_BANDS`)
-in `app.py` are a hand-picked snapshot of Ollama's library. **They should be
+in `backend/models.py` are a hand-picked snapshot of Ollama's library. **They should be
 re-reviewed periodically as new Ollama releases land** (a new model family,
 or at least every few months), so each hardware tier gets the best model
 that actually fits it.
@@ -145,7 +145,7 @@ When you add, remove or re-pick a model:
 4. Update the expected recommendations in `tests/` and run `pytest -v`.
 5. Update [docs/MODELS.md](docs/MODELS.md): the license and size tables, the
    band table with the reasoning for each pick, and the "last reviewed" date
-   (also in the comment above `AVAILABLE_MODELS` in `app.py`).
+   (also in the comment above `AVAILABLE_MODELS` in `backend/models.py`).
 6. If you have the hardware, run `python scripts/benchmark_models.py` (works on
    Windows, macOS and Linux) and paste the Markdown table it prints into the
    "Benchmarks" section of [docs/MODELS.md](docs/MODELS.md#benchmarks).
