@@ -54,12 +54,12 @@ class TestHardwareEndpoints:
         assert body["memory"]["has_gpu"] is True
         assert body["recommendation"] == "qwen3:8b"
 
-    def test_benchmark_error_fallback(self, client, monkeypatch):
+    def test_benchmark_failure_is_a_500(self, client, monkeypatch):
         monkeypatch.setattr(psutil, "virtual_memory", raiser(RuntimeError("probe failed")))
 
         res = client.get("/api/benchmark")
-        assert res.status_code == 200
-        assert res.json() == {"safe": False, "reason": "Ollama not running."}
+        assert res.status_code == 500
+        assert res.json() == {"error": "Hardware scan failed.", "detail": None}
 
     def test_metrics_endpoint(self, client, monkeypatch):
         monkeypatch.setattr(platform, "system", lambda: "Linux")
@@ -78,12 +78,12 @@ class TestHardwareEndpoints:
             "has_gpu": True,
         }
 
-    def test_metrics_failure_is_a_500(self, error_client, monkeypatch):
+    def test_metrics_failure_is_a_500(self, client, monkeypatch):
         monkeypatch.setattr(psutil, "virtual_memory", raiser(RuntimeError("probe failed")))
 
-        res = error_client.get("/api/metrics")
+        res = client.get("/api/metrics")
         assert res.status_code == 500
-        assert res.text == "Internal Server Error"
+        assert res.json() == {"error": "Could not read hardware metrics.", "detail": None}
 
     def test_hardware_checks_do_not_block_the_server(self, monkeypatch):
         """Otherwise polling /api/metrics would hold up scan and chat streams."""
@@ -151,7 +151,13 @@ class TestBenchmarkStream:
         res = client.get("/api/benchmark/stream")
         assert res.status_code == 200
         events = parse_sse_events(res.text)
-        assert events[-1] == {"type": "error", "step": "gpu", "message": "Hardware scan failed."}
+        assert events[-1] == {
+            "type": "error",
+            "step": "gpu",
+            "message": "Hardware scan failed.",
+            "error": "Hardware scan failed.",
+            "detail": None,
+        }
         assert [e["type"] for e in events].count("error") == 1
         assert not any(e["type"] == "result" for e in events)
         assert "secret driver detail" not in res.text
@@ -315,7 +321,9 @@ class TestChatEndpoints:
         )
         assert res.status_code == 200
         events = parse_sse_events(res.text)
-        assert any("Model download failed" in e["content"] for e in events)
+        assert "Model download failed" in events[-1]["content"]
+        assert (events[-1]["error"], events[-1]["detail"]) == ("Model download failed.", None)
+        assert "network down" not in res.text
 
     def test_chat_disables_thinking_only_for_thinking_models(self, client, monkeypatch):
         capabilities = {"qwen3:4b": ["completion", "thinking"], "gemma3:4b": ["completion", "vision"]}
@@ -349,17 +357,27 @@ class TestChatEndpoints:
         )
         assert res.status_code == 200
         events = parse_sse_events(res.text)
-        assert any("System Alert" in e["content"] for e in events)
+        assert "System Alert" in events[-1]["content"]
+        assert (events[-1]["error"], events[-1]["detail"]) == ("The model failed to load.", None)
+        assert "OOM" not in res.text
 
-    def test_chat_reports_unreachable_ollama(self, client, monkeypatch):
+    @pytest.mark.parametrize("env_host,shown", [(None, "127.0.0.1:11434"), ("10.0.0.5:9999", "10.0.0.5:9999")])
+    def test_chat_unreachable_ollama_is_a_503(self, client, monkeypatch, env_host, shown):
+        monkeypatch.delenv("OLLAMA_HOST", raising=False)
+        if env_host:
+            monkeypatch.setenv("OLLAMA_HOST", env_host)
         monkeypatch.setattr(ollama, "show", raiser(ConnectionError("refused")))
 
         res = client.post("/api/chat", json={"model": "m", "messages": [{"role": "user", "content": "hi"}]})
-        assert res.status_code == 200
-        assert res.headers["content-type"].startswith("text/event-stream")
-        assert parse_sse_events(res.text) == [
-            {"content": "⚠️ **System Alert:** Ollama is not reachable. Ensure it is running."}
-        ]
+        assert res.status_code == 503
+        assert res.json() == {"error": f"Ollama is not running at {shown}.", "detail": None}
+
+    def test_unexpected_errors_are_a_500_without_internals(self, error_client, monkeypatch):
+        monkeypatch.setattr(ollama, "show", raiser(RuntimeError("secret internals")))
+
+        res = error_client.post("/api/chat", json={"model": "m", "messages": [{"role": "user", "content": "hi"}]})
+        assert res.status_code == 500
+        assert res.json() == {"error": "Internal server error.", "detail": None}
 
     def test_chat_forwards_only_num_ctx(self, client, monkeypatch):
         seen = []
@@ -388,17 +406,42 @@ class TestChatEndpoints:
         assert client.post("/api/chat", json={"model": "m", "messages": messages}).status_code == 200
         assert seen == [[messages[0], {"role": "user", "content": "[Context compressed.]"}, *messages[-4:]]]
 
-    @pytest.mark.parametrize("messages", [["not-a-dict"], [{"role": "user", "content": None}]])
-    def test_chat_malformed_messages_are_a_500(self, error_client, messages):
-        res = error_client.post("/api/chat", json={"model": "m", "messages": messages})
-        assert res.status_code == 500
-        assert res.text == "Internal Server Error"
+    @pytest.mark.parametrize("message,detail", [
+        ("not-a-dict", "messages[1] must be an object"),
+        ({"role": "user", "content": None}, "messages[1].content must be a string"),
+        ({"role": "user", "content": ["parts"]}, "messages[1].content must be a string"),
+    ])
+    def test_chat_malformed_messages_are_a_400(self, client, message, detail):
+        messages = [{"role": "user", "content": "fine"}, message]
+        res = client.post("/api/chat", json={"model": "m", "messages": messages})
+        assert res.status_code == 400
+        assert res.json() == {"error": "Invalid message.", "detail": detail}
 
-    def test_chat_invalid_payloads_return_422(self, client):
-        assert client.post("/api/chat", json={"messages": []}).status_code == 422
-        assert client.post("/api/chat", json={"model": "qwen2.5:0.5b"}).status_code == 422
-        assert client.post("/api/chat", json={"model": "qwen2.5:0.5b", "messages": "not-a-list"}).status_code == 422
-        assert client.post("/api/chat", content="not-json", headers={"Content-Type": "application/json"}).status_code == 422
+    @pytest.mark.parametrize("model", ["", "  "])
+    def test_chat_blank_model_is_a_400(self, client, model):
+        res = client.post("/api/chat", json={"model": model, "messages": []})
+        assert res.status_code == 400
+        assert res.json() == {"error": "No model selected.", "detail": None}
+
+    def test_messages_that_worked_before_are_still_accepted(self, client, monkeypatch):
+        monkeypatch.setattr(ollama, "show", lambda _: {})
+        monkeypatch.setattr(ollama, "chat", lambda **kwargs: iter([{"message": {"content": "ok"}}]))
+        for messages in ([], [{"role": "user"}], [{"content": ""}], [{"role": "x", "content": "hi", "extra": 1}]):
+            assert client.post("/api/chat", json={"model": "m", "messages": messages}).status_code == 200
+
+    def test_validation_errors_do_not_echo_the_input(self, client):
+        res = client.post("/api/chat", json={"messages": [{"role": "user", "content": "private text"}]})
+        assert res.status_code == 400
+        assert res.json() == {
+            "error": "Invalid request.",
+            "detail": [{"loc": ["body", "model"], "msg": "Field required", "type": "missing"}],
+        }
+
+    def test_chat_invalid_payloads_return_400(self, client):
+        assert client.post("/api/chat", json={"messages": []}).status_code == 400
+        assert client.post("/api/chat", json={"model": "qwen2.5:0.5b"}).status_code == 400
+        assert client.post("/api/chat", json={"model": "qwen2.5:0.5b", "messages": "not-a-list"}).status_code == 400
+        assert client.post("/api/chat", content="not-json", headers={"Content-Type": "application/json"}).status_code == 400
 
 
 class TestExecuteEndpoint:
@@ -468,15 +511,22 @@ class TestExecuteEndpoint:
         assert requested == [adapt_app.EXEC_TIMEOUT_SECONDS]
         assert body["output"] == f"Runtime Error: execution timed out after {adapt_app.EXEC_TIMEOUT_SECONDS} seconds."
 
-    def test_execute_internal_failure(self, client, monkeypatch):
+    @pytest.mark.parametrize("code", ["\0", "#" + "x" * 3_000_000])
+    def test_execute_code_that_cannot_be_launched_is_a_failed_run(self, client, code):
+        res = client.post("/api/execute", json={"code": code})
+        assert res.status_code == 200
+        assert res.json()["success"] is False
+        assert res.json()["output"].startswith("Runtime Error: ")
+
+    def test_execute_internal_failure_is_a_500(self, client, monkeypatch):
         monkeypatch.setattr(subprocess, "run", raiser(OSError("cannot spawn")))
         res = client.post("/api/execute", json={"code": "print(1)"})
-        assert res.status_code == 200
-        assert res.json() == {"success": False, "output": "Runtime Error: cannot spawn"}
+        assert res.status_code == 500
+        assert res.json() == {"error": "Could not start the Python runner.", "detail": None}
 
-    def test_execute_invalid_payload_returns_422(self, client):
-        assert client.post("/api/execute", json={}).status_code == 422
-        assert client.post("/api/execute", json={"code": 123}).status_code == 422
+    def test_execute_invalid_payload_returns_400(self, client):
+        assert client.post("/api/execute", json={}).status_code == 400
+        assert client.post("/api/execute", json={"code": 123}).status_code == 400
 
 
 class TestAppShell:
@@ -491,9 +541,10 @@ class TestAppShell:
     def test_unknown_paths_and_methods(self, client):
         for path in ("/api/nope", "/js/nope.js"):
             res = client.get(path)
-            assert (res.status_code, res.json()) == (404, {"detail": "Not Found"})
+            assert (res.status_code, res.json()) == (404, {"error": "Not Found", "detail": None})
         res = client.get("/api/chat")
-        assert (res.status_code, res.json()) == (405, {"detail": "Method Not Allowed"})
+        assert (res.status_code, res.json()) == (405, {"error": "Method Not Allowed", "detail": None})
+        assert res.headers["allow"] == "POST"
 
     def test_api_routes(self, client):
         paths = client.get("/openapi.json").json()["paths"]

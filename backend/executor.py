@@ -1,5 +1,6 @@
 """Runs user-submitted Python in a disposable subprocess."""
 
+import errno
 import os
 import subprocess
 import sys
@@ -7,6 +8,8 @@ import tempfile
 
 from fastapi import APIRouter
 from pydantic import BaseModel
+
+from backend.errors import ApiError
 
 router = APIRouter()
 
@@ -64,4 +67,10 @@ async def execute_python_code(payload: CodePayload):
     except subprocess.TimeoutExpired:
         return {"success": False, "output": f"Runtime Error: execution timed out after {EXEC_TIMEOUT_SECONDS} seconds."}
     except Exception as e:
-        return {"success": False, "output": f"Runtime Error: {str(e)}"}
+        # Caused by the submitted code (a null byte, undecodable output, or too
+        # long for a command line), so it is a failed run, not a server error.
+        too_long = getattr(e, "errno", None) == errno.E2BIG or getattr(e, "winerror", None) == 206
+        if isinstance(e, ValueError) or too_long:
+            return {"success": False, "output": f"Runtime Error: {str(e)}"}
+        print(f"[Backend Error] Could not run submitted code: {e}")
+        raise ApiError(500, "Could not start the Python runner.") from e

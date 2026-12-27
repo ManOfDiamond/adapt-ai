@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend import chat, executor, scanner
+from backend.errors import ErrorBody, register_error_handlers
 from backend.models import start_ollama_if_needed, stop_ollama_if_started, wait_for_ollama_ready
 
 # Not used here: kept importable from `app` for scripts/ and tests/.
@@ -71,7 +72,12 @@ async def lifespan(app: FastAPI):
             stop_ollama_if_started()
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(
+    lifespan=lifespan,
+    # Documents the error body in /docs, in place of FastAPI's default 422 entry.
+    responses={"default": {"model": ErrorBody, "description": "Error"}},
+)
+register_error_handlers(app)
 
 app.add_middleware(
     CORSMiddleware,

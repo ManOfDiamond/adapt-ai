@@ -9,8 +9,9 @@ import psutil
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
+from backend.errors import ApiError
 from backend.models import AVAILABLE_MODELS, recommend_model_for_vram
-from backend.sse import sse_event
+from backend.sse import sse_error, sse_event
 
 try:
     import GPUtil
@@ -135,7 +136,8 @@ async def benchmark_hardware():
     try:
         return build_benchmark_result(await asyncio.to_thread(get_memory_stats))
     except Exception as e:
-        return {"safe": False, "reason": "Ollama not running."}
+        print(f"[Backend Error] Hardware scan failed: {e}")
+        raise ApiError(500, "Hardware scan failed.") from e
 
 
 def describe_ram(stats) -> str:
@@ -181,7 +183,8 @@ async def benchmark_hardware_stream():
             finished = progress("done", f"Compatibility score: {result['compatibility_score']}%")
         except Exception as e:
             print(f"[Backend Error] Hardware scan failed at step '{step}': {e}")
-            yield sse_event({"type": "error", "step": step, "message": "Hardware scan failed."})
+            message = "Hardware scan failed."
+            yield sse_error(message, type="error", step=step, message=message)
             return
 
         yield finished + sse_event({"type": "result", "data": result})
@@ -196,4 +199,8 @@ async def benchmark_hardware_stream():
 @router.get("/api/metrics")
 async def get_live_metrics():
     # In a thread: the page polls this, and it must not hold up open streams.
-    return await asyncio.to_thread(get_memory_stats)
+    try:
+        return await asyncio.to_thread(get_memory_stats)
+    except Exception as e:
+        print(f"[Backend Error] Reading metrics failed: {e}")
+        raise ApiError(500, "Could not read hardware metrics.") from e

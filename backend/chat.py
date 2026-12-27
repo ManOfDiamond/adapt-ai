@@ -2,14 +2,16 @@
 
 from typing import Optional
 
+import httpx
 import ollama
 from fastapi import APIRouter
 from fastapi.concurrency import iterate_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from backend.models import DownloadProgress, model_supports_thinking
-from backend.sse import sse_event
+from backend.errors import ApiError
+from backend.models import DownloadProgress, model_supports_thinking, ollama_address
+from backend.sse import sse_error, sse_event
 
 router = APIRouter()
 
@@ -35,8 +37,31 @@ def compress_context_safeguard(messages: list) -> list:
     return messages
 
 
+def check_chat_payload(payload: ChatPayload) -> None:
+    """Reject only what the code below cannot process."""
+    if not payload.model.strip():
+        raise ApiError(400, "No model selected.")
+    for index, message in enumerate(payload.messages):
+        if not isinstance(message, dict):
+            raise ApiError(400, "Invalid message.", f"messages[{index}] must be an object")
+        if not isinstance(message.get("content", ""), str):
+            raise ApiError(400, "Invalid message.", f"messages[{index}].content must be a string")
+
+
+def is_model_downloaded(model: str) -> bool:
+    try:
+        ollama.show(model)
+        return True
+    except ollama.ResponseError:
+        return False
+    except (ConnectionError, httpx.TransportError) as e:
+        print(f"[Backend Error] Ollama show failed: {e}")
+        raise ApiError(503, f"Ollama is not running at {ollama_address()}.") from e
+
+
 @router.post("/api/chat")
 async def chat_stream(payload: ChatPayload):
+    check_chat_payload(payload)
     safe_messages = compress_context_safeguard(payload.messages)
     
     chat_options = {}
@@ -44,10 +69,11 @@ async def chat_stream(payload: ChatPayload):
     if options.get("num_ctx") is not None:
         chat_options["num_ctx"] = options["num_ctx"]
 
+    # Checked before the stream starts, while a 503 can still be sent.
+    needs_download = not is_model_downloaded(payload.model)
+
     async def event_generator():
-        try:
-            ollama.show(payload.model)
-        except ollama.ResponseError:
+        if needs_download:
             print(f"\n[Adapt AI] Model '{payload.model}' not found locally. Initiating background pull...")
             
             newline = "\n"
@@ -75,15 +101,8 @@ async def chat_stream(payload: ChatPayload):
                     yield sse_event({"content": "", "download": {"percent": 100}})
             except Exception as e:
                 print(f"\n[Adapt AI] Warning: Pull interrupted: {e}")
-                yield sse_event({'content': '⚠️ Model download failed. Check VS Code terminal.'})
+                yield sse_error("Model download failed.", content='⚠️ Model download failed. Check VS Code terminal.')
                 return
-        except Exception as e:
-            # Ollama may be entirely unreachable (not just missing the model).
-            # Yield a clean SSE error instead of crashing the stream, which
-            # would otherwise produce an incomplete-chunked-encoding error.
-            print(f"[Backend Error] Ollama show failed: {e}")
-            yield sse_event({'content': '⚠️ **System Alert:** Ollama is not reachable. Ensure it is running.'})
-            return
 
         # Qwen 3 (and other thinking-capable models) would otherwise spend
         # time on a hidden reasoning trace (or leak <think> tags into the
@@ -100,6 +119,6 @@ async def chat_stream(payload: ChatPayload):
         except Exception as e:
             print(f"[Backend Error] Ollama stream failed: {e}")
             error_msg = "⚠️ **System Alert:** The model failed to load. Ensure Ollama is running and you have sufficient VRAM."
-            yield sse_event({'content': error_msg})
+            yield sse_error("The model failed to load.", content=error_msg)
             
     return StreamingResponse(event_generator(), media_type="text/event-stream")

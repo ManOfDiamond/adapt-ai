@@ -33,6 +33,11 @@ def is_ollama_running() -> bool:
         return False
 
 
+def ollama_address() -> str:
+    """Where the ollama client connects: it honours OLLAMA_HOST too."""
+    return os.environ.get("OLLAMA_HOST") or f"{OLLAMA_HOST}:{OLLAMA_PORT}"
+
+
 def get_preferred_cuda_visible_devices() -> Optional[str]:
     if GPUtil:
         gpus = GPUtil.getGPUs()
